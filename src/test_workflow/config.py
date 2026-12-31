@@ -12,3 +12,4 @@ class WorkflowConfig(ContractModel):
     execution_timeout_seconds: Annotated[StrictInt, Field(ge=1, le=300)] = 60
     model: ModelInfo | None = None
     quality_review_enabled: StrictBool = False
+    auto_requirements: StrictBool = False

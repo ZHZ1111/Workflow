@@ -30,13 +30,13 @@ def quality_details(state, rounds, nodes, messages, *, strict=False):
                           reason=quality.decision.summary, assessment=quality.model_dump(mode="json"),
                           assessment_path=f"quality_reviews/{number:02d}/assessment.json", response_path=f"quality_reviews/{number:02d}/response.json")
             try:
-                validate_quality_record(state, quality)
+                matrix = validate_quality_record(state, quality)
                 response_ref = next(ref for ref in state.artifacts if ref.kind == "quality_response" and ref.round == number)
                 response = ReviewResponse.model_validate_json(verify_artifact(state.run_dir, response_ref).read_text(encoding="utf-8"))
                 committed = [node for node in review_nodes if node["committed"] and node["protocol_matches"]]
                 if len(committed) != 1 or committed[0]["quality_assessment"] != record["assessment"] or committed[0]["review"] != response.telemetry.model_dump(mode="json"):
                     raise ValueError("committed quality node differs from its response or assessment")
-                record.update(evidence_verified=True, telemetry=response.telemetry.model_dump(mode="json"))
+                record.update(evidence_verified=True, telemetry=response.telemetry.model_dump(mode="json"), matrix=matrix)
             except (OSError, ValueError, StopIteration, SyntaxError):
                 if strict:
                     raise ValueError("quality evidence or its committed node cannot be verified") from None

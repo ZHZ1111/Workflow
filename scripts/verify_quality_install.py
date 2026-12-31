@@ -42,8 +42,13 @@ def main():
             assert "test_workflow/agents/test_generation/core/tools/_pytest_results.py" in archive.namelist()
             metadata = next(name for name in archive.namelist() if name.endswith(".dist-info/METADATA"))
             assert "Requires-Dist: testgen-agent" not in archive.read(metadata).decode("utf-8")
-            for name in ("quality_approve.json", "quality_request_revision.json", "quality_request_review.json"):
+            for name in ("quality_approve.json", "quality_request_revision.json", "quality_request_review.json",
+                         "boundary_approve.json", "boundary_revision.json",
+                         "quality_boundary_round_01.json", "quality_boundary_round_02.json"):
                 json.loads(archive.read(f"test_workflow/demo/data/{name}"))
+            for name in ("quality_boundary.py", "quality_boundary.md"):
+                assert archive.read(f"test_workflow/demo/data/{name}")
+            assert "test_workflow/requirements.py" in archive.namelist()
             assert "test_workflow/adapters/quality_revision.py" in archive.namelist()
             assert "test_workflow/quality_reporting.py" in archive.namelist()
             assert "test_workflow/report_metrics.py" in archive.namelist()
@@ -89,6 +94,17 @@ assert summary['schema_version'] == '1.2'
 assert summary['exported_quality_approved'] and summary['latest_quality_approved']
 assert summary['review_calls'] == 1 and summary['total_external_requests'] == 0
 assert summary['model_usage']['total']['client_calls'] == 2
+assert 'data-demo="quality_boundary"' in (STATIC_ROOT / 'index.html').read_text(encoding='utf-8')
+boundary = directory / 'matrix'
+assert main(['run', '--demo', '--source', str(DATA_ROOT / 'quality_boundary.py'),
+             '--spec', str(DATA_ROOT / 'quality_boundary.md'), '--output', str(boundary), '--with-quality-review',
+             '--fixture', str(DATA_ROOT / 'quality_boundary_round_01.json'),
+             '--fixture', str(DATA_ROOT / 'quality_boundary_round_02.json'),
+             '--review-fixture', str(DATA_ROOT / 'boundary_revision.json'),
+             '--review-fixture', str(DATA_ROOT / 'boundary_approve.json')]) == 0
+checked = inspect_summary(StateStore(boundary).load())
+assert [row['quality']['matrix']['covered'] for row in checked['round_details']] == [2, 3]
+assert checked['exported_quality_approved'] and checked['test_diffs'][0]['added'] > 0
 print(json.dumps({'data_root': str(DATA_ROOT), 'static_root': str(STATIC_ROOT), 'run_dir': str(output)}, ensure_ascii=False))
 """
         execute("installed-quality-cli", [sys.executable, "-I", "-c", harness, str(installed), str(directory)])

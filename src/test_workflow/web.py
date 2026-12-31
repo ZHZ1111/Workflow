@@ -14,11 +14,12 @@ from test_workflow.agents.test_generation.core.llm_client import DeepSeekClient
 from test_workflow.agents.test_generation.core.models import ModelInfo
 
 from .config import WorkflowConfig
-from .service import run_workflow
+from .service import DATA_ROOT, DEMO_FIXTURES, fixture_client, fixture_review_client, run_workflow
 from .quality_client import DeepSeekReviewClient
 
 STATIC_ROOT = Path(__file__).with_name("web_static")
 MAX_REQUEST_BYTES = 512 * 1024
+WEB_DEMOS = {**DEMO_FIXTURES, "quality_boundary": ("quality_boundary_round_01.json", "quality_boundary_round_02.json")}
 DOWNLOADS = {"tests": "final/test_subject.py", "source": "final/subject.py",
              "report": "report.md", "summary": "summary.json", "state": "state.json"}
 
@@ -26,6 +27,12 @@ DOWNLOADS = {"tests": "final/test_subject.py", "source": "final/subject.py",
 def validate_payload(value) -> dict:
     if not isinstance(value, dict):
         raise ValueError("请求必须是 JSON 对象。")
+    if "demo" in value:
+        name = value["demo"]
+        if set(value) != {"demo"} or not isinstance(name, str) or name not in WEB_DEMOS:
+            raise ValueError("演示只接受内置场景名。")
+        return {"demo": name, "config": WorkflowConfig(mode="offline", max_rounds=len(WEB_DEMOS[name]),
+                                                      quality_review_enabled=name == "quality_boundary")}
     source, spec = value.get("source"), value.get("spec")
     if not isinstance(source, str) or not source.strip() or len(source.encode("utf-8")) > 128 * 1024:
         raise ValueError("请提供不超过 128 KiB 的 Python 源码。")
@@ -106,13 +113,21 @@ def _run_job(store: JobStore, identity: str, payload: dict):
         inputs = store.root / "outputs" / "web-inputs" / identity
         inputs.mkdir(parents=True, exist_ok=False)
         source, spec = inputs / "subject.py", inputs / "specification.md"
-        source.write_text(payload["source"], encoding="utf-8")
-        spec.write_text(payload["spec"], encoding="utf-8")
         config = payload["config"]
-        model_config = load_config(env_file=store.env_file)
-        config = config.updated(model=ModelInfo.from_config(model_config))
-        client = DeepSeekClient(model_config)
-        review_client = DeepSeekReviewClient(model_config) if config.quality_review_enabled else None
+        if config.mode == "offline":
+            name = payload["demo"]
+            source.write_bytes((DATA_ROOT / f"{name}.py").read_bytes())
+            spec.write_bytes((DATA_ROOT / f"{name}.md").read_bytes())
+            client = fixture_client(name, tuple(DATA_ROOT / path for path in WEB_DEMOS[name]))
+            review_client = fixture_review_client((DATA_ROOT / "boundary_revision.json",
+                                                   DATA_ROOT / "boundary_approve.json")) if config.quality_review_enabled else None
+        else:
+            source.write_text(payload["source"], encoding="utf-8")
+            spec.write_text(payload["spec"], encoding="utf-8")
+            model_config = load_config(env_file=store.env_file)
+            config = config.updated(model=ModelInfo.from_config(model_config))
+            client = DeepSeekClient(model_config)
+            review_client = DeepSeekReviewClient(model_config) if config.quality_review_enabled else None
         store.update(identity, status="running")
         state = run_workflow(source=source, specification=spec, output=job.output,
                              config=config, client=client, with_summary=True, review_client=review_client)
@@ -215,7 +230,7 @@ class WebHandler(BaseHTTPRequestHandler):
         try:
             payload = validate_payload(json.loads(self.rfile.read(length).decode("utf-8")))
         except (UnicodeError, ValueError):
-            self._json({"error": "输入无效；检查源码、规格、轮次和超时。Web 仅支持 DeepSeek。"}, HTTPStatus.BAD_REQUEST)
+            self._json({"error": "请检查内置场景名，或检查源码、规格、轮次和超时。"}, HTTPStatus.BAD_REQUEST)
             return
         store = self.server.store
         if not store.busy.acquire(blocking=False):
@@ -243,7 +258,7 @@ class WebServer(ThreadingHTTPServer):
 def serve(host: str, port: int, project_root: Path, env_file: Path | None = None) -> int:
     with WebServer((host, port), project_root, env_file) as server:
         print(f"Workflow Web：http://{host}:{server.server_port}", flush=True)
-        print("按 Ctrl+C 停止。工作台使用 DeepSeek，读取本地模型配置。", flush=True)
+        print("按 Ctrl+C 停止。内置演示可离线运行，自定义任务使用 DeepSeek。", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

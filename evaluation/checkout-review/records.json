@@ -1,0 +1,227 @@
+{
+  "experiment": "checkout-spec-review-v1",
+  "runs": [
+    {
+      "id": "A",
+      "reference": "c853",
+      "model": "deepseek-flash",
+      "mode": "real",
+      "started_utc": "2026-10-19T07:11:31.630384+00:00",
+      "duration_seconds": 99.433095,
+      "total_model_requests": 5,
+      "total_tokens": 157267,
+      "selected_round": 2,
+      "rounds": [
+        {
+          "id": "A1",
+          "file": "cases/A1.py",
+          "passed": 49,
+          "collected": 49,
+          "line_percent": 100.0,
+          "branch_percent": 100.0,
+          "review": {
+            "verdict": "request_revision",
+            "summary": "Tests broadly cover the specification: unit boundaries for all five functions, all specified pricing table rows, and collaboration scenarios including the post-discount free-shipping drop, the member+percentage+cap+expedited flow, and remote shipping. Coverage is complete and all tests pass. However, two specification-mandated behaviors are not verified: checkout must not modify the input cart, and must be deterministic across repeated identical calls. Both are explicit checkout requirements (不修改购物车；重复调用同一输入得到相同结果) with no corresponding assertion. These are concrete, specification-backed gaps warranting a small addition; everything else is adequate.",
+            "findings": [
+              {
+                "finding_id": "checkout-inmutability",
+                "category": "missing_requirement",
+                "blocking": true,
+                "target_functions": [
+                  "checkout"
+                ],
+                "related_tests": [
+                  "test_checkout_default",
+                  "test_collab_checkout_gold_save"
+                ],
+                "spec_quote": "不修改购物车；重复调用同一输入得到相同结果。",
+                "test_code_quote": "def test_checkout_default():\n    assert checkout([(2000, 3)]) == {\"subtotal\": 6000, \"discount\": 0, \"shipping\": 1200, \"total\": 7200}",
+                "description": "The specification explicitly requires checkout not to modify the cart, but no checkout test snapshots the input items and asserts equality after the call. test_cart_normal only checks immutability for cart_subtotal, not the checkout entry. A regression where checkout mutates items (e.g., sorting or rewriting tuples) would pass silently.",
+                "suggested_case": "items = [[1000, 2], (500, 3)]; snapshot = [[1000, 2], (500, 3)]; result = checkout(items, membership='silver'); assert result['subtotal'] == 3500; assert items == snapshot"
+              },
+              {
+                "finding_id": "checkout-determinism",
+                "category": "missing_requirement",
+                "blocking": true,
+                "target_functions": [
+                  "checkout"
+                ],
+                "related_tests": [
+                  "test_checkout_default"
+                ],
+                "spec_quote": "不修改购物车；重复调用同一输入得到相同结果。",
+                "test_code_quote": null,
+                "description": "The specification requires repeated identical calls to yield the same result, but no test invokes checkout twice with the same input and compares the returned dicts. Since checkout mutating state or returning a reused mutable object could violate this, the explicit idempotence/determinism requirement is unverified.",
+                "suggested_case": "items = [(2000, 3)]; first = checkout(items, membership='gold', coupon='SAVE500'); second = checkout(items, membership='gold', coupon='SAVE500'); assert first == second and first is not second"
+              }
+            ],
+            "questions": []
+          }
+        },
+        {
+          "id": "A2",
+          "file": "cases/A2.py",
+          "passed": 51,
+          "collected": 51,
+          "line_percent": 100.0,
+          "branch_percent": 100.0,
+          "review": {
+            "verdict": "approve",
+            "summary": "The two prior blocking gaps (checkout cart immutability and deterministic repeated calls) are now resolved by test_checkout_inmutability and test_checkout_determinism, both of which assert snapshot equality and distinct-but-equal results with specified values. The suite covers all five functions' type/range/order validation, both shipping thresholds at 14999/15000 and 19999/20000, coupon eligibility and cap semantics, and all ten specification table rows via collaboration tests, including the post-discount free-shipping drop and the member+percentage+cap+expedited flow. Branch and line coverage are complete and all 51 tests pass. No remaining specification-backed gaps are evidenced.",
+            "findings": [],
+            "questions": []
+          }
+        }
+      ],
+      "messages": [
+        {
+          "message_id": "msg-candidate-01",
+          "type": "candidate_ready",
+          "sender": "test_generation",
+          "receiver": "test_execution",
+          "source_round": 1,
+          "consumed": true,
+          "consumer_round": 1
+        },
+        {
+          "message_id": "msg-review-ready-01",
+          "type": "review_ready",
+          "sender": "test_execution",
+          "receiver": "test_quality_review",
+          "source_round": 1,
+          "consumed": true,
+          "consumer_round": 1
+        },
+        {
+          "message_id": "msg-quality-feedback-01",
+          "type": "quality_feedback",
+          "sender": "test_quality_review",
+          "receiver": "test_generation",
+          "source_round": 1,
+          "consumed": true,
+          "consumer_round": 2
+        },
+        {
+          "message_id": "msg-candidate-02",
+          "type": "candidate_ready",
+          "sender": "test_generation",
+          "receiver": "test_execution",
+          "source_round": 2,
+          "consumed": true,
+          "consumer_round": 2
+        },
+        {
+          "message_id": "msg-review-ready-02",
+          "type": "review_ready",
+          "sender": "test_execution",
+          "receiver": "test_quality_review",
+          "source_round": 2,
+          "consumed": true,
+          "consumer_round": 2
+        }
+      ]
+    },
+    {
+      "id": "B",
+      "reference": "ba70",
+      "model": "deepseek-flash",
+      "mode": "real",
+      "started_utc": "2026-10-21T00:59:54.282736+00:00",
+      "duration_seconds": 70.712995,
+      "total_model_requests": 4,
+      "total_tokens": 102672,
+      "selected_round": 1,
+      "rounds": [
+        {
+          "id": "B1",
+          "file": "cases/B1.py",
+          "passed": 53,
+          "collected": 53,
+          "line_percent": 100.0,
+          "branch_percent": 100.0,
+          "review": {
+            "verdict": "approve",
+            "summary": "测试套件以规格为基准，覆盖了五个函数的类型/范围/边界、优惠券门槛与封顶、运费门槛与加急费，以及 checkout 表中全部十个协作场景（含优惠后跌破免运费门槛与会员+比例券+封顶+加急场景）。断言均为具体预期值，包含购物车不可变校验，异常以正确的异常类型断言。执行全通过且行/分支覆盖 100%。未发现规格支持的阻塞性新增需求。",
+            "findings": [],
+            "questions": []
+          }
+        }
+      ],
+      "messages": [
+        {
+          "message_id": "msg-candidate-01",
+          "type": "candidate_ready",
+          "sender": "test_generation",
+          "receiver": "test_execution",
+          "source_round": 1,
+          "consumed": true,
+          "consumer_round": 1
+        },
+        {
+          "message_id": "msg-review-ready-01",
+          "type": "review_ready",
+          "sender": "test_execution",
+          "receiver": "test_quality_review",
+          "source_round": 1,
+          "consumed": true,
+          "consumer_round": 1
+        }
+      ]
+    },
+    {
+      "id": "C",
+      "reference": "bb0b",
+      "model": "deepseek-flash",
+      "mode": "real",
+      "started_utc": "2026-10-21T01:03:57.295040+00:00",
+      "duration_seconds": 69.293885,
+      "total_model_requests": 3,
+      "total_tokens": 82432,
+      "selected_round": 1,
+      "rounds": [
+        {
+          "id": "C1",
+          "file": "cases/C1.py",
+          "passed": 52,
+          "collected": 52,
+          "line_percent": 100.0,
+          "branch_percent": 100.0,
+          "review": {
+            "verdict": "approve",
+            "summary": "Tests cover the specification's explicit behaviors: item_total type/range/boundary and check-order, cart_subtotal list/length/item validation, mutation-freedom and error propagation from item_total; calculate_discount validation, membership rates, coupon thresholds, floor, cap order, and zero case; shipping_fee both thresholds, expedited with free base, and validation; checkout bill shape, integer types, default/zero scenarios, error propagation, and the required post-discount threshold and cap+percent+expedited collaborations. All specification table rows are exercised and coverage meets target. No evidenced blocking gaps remain.",
+            "findings": [],
+            "questions": []
+          }
+        }
+      ],
+      "messages": [
+        {
+          "message_id": "msg-candidate-01",
+          "type": "candidate_ready",
+          "sender": "test_generation",
+          "receiver": "test_execution",
+          "source_round": 1,
+          "consumed": true,
+          "consumer_round": 1
+        },
+        {
+          "message_id": "msg-review-ready-01",
+          "type": "review_ready",
+          "sender": "test_execution",
+          "receiver": "test_quality_review",
+          "source_round": 1,
+          "consumed": true,
+          "consumer_round": 1
+        }
+      ]
+    }
+  ],
+  "files": {
+    "subject.py": "96eb8bef0e00da75e627bc541db84f0840141db564104801df167d05bc0ff1aa",
+    "spec.md": "f1ccbec4df3c919c3505f8dd6148d1cb8c91cd58629b9f777399ffe2b23e3be6",
+    "cases/A1.py": "23fead6d6d7d01236e12f4c3e8d5388e0de91e34cc556059bef9271d1be6cffd",
+    "cases/A2.py": "6f6c1792d5d17e5496004c2e7ac94975b3a2108b823d64f7eabadcc0b4060179",
+    "cases/B1.py": "1241e6087a2bbb4a4201dfd84bd1d0d2f7850b3d7d7737609a9e8b0e3c0d530f",
+    "cases/C1.py": "77ce3dffe71d94e1514611714bf27b081564b566f32fff6ffa2ba1b612e05cb8"
+  }
+}

@@ -1,0 +1,332 @@
+{
+  "date_utc": "2026-12-31",
+  "platform": "win32",
+  "python": "3.13.9",
+  "node": "v24.11.1",
+  "python_tests": {
+    "unique_tests": 1056,
+    "groups": {
+      "agentdev": {
+        "tests": 422,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "workflow_base": {
+        "tests": 277,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "quality_agents_and_clients": {
+        "tests": 241,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "quality_workflow_and_reporting": {
+        "tests": 52,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "web_extensions_and_matrix": {
+        "tests": 62,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      "windows_junctions": {
+        "tests": 2,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    }
+  },
+  "frontend": {
+    "tests": 27,
+    "pass": 27,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0,
+    "todo": 0
+  },
+  "workflow": [
+    {
+      "interface": "cli",
+      "sample": "calculation",
+      "mode": "offline",
+      "task_status": "completed",
+      "rounds": 1,
+      "external_requests": 0,
+      "pytest_processes": 1
+    },
+    {
+      "interface": "cli",
+      "sample": "validation",
+      "mode": "offline",
+      "task_status": "completed",
+      "rounds": 2,
+      "external_requests": 0,
+      "pytest_processes": 2
+    },
+    {
+      "interface": "cli",
+      "sample": "discount",
+      "mode": "offline",
+      "task_status": "needs_review",
+      "rounds": 1,
+      "external_requests": 0,
+      "pytest_processes": 1
+    },
+    {
+      "interface": "web",
+      "sample": "calculation",
+      "mode": "offline",
+      "task_status": "completed",
+      "rounds": 1,
+      "external_requests": 0,
+      "pytest_processes": 1
+    },
+    {
+      "interface": "web",
+      "sample": "validation",
+      "mode": "offline",
+      "task_status": "completed",
+      "rounds": 2,
+      "external_requests": 0,
+      "pytest_processes": 2
+    },
+    {
+      "interface": "web",
+      "sample": "discount",
+      "mode": "offline",
+      "task_status": "needs_review",
+      "rounds": 1,
+      "external_requests": 0,
+      "pytest_processes": 1
+    }
+  ],
+  "quality": [
+    {
+      "name": "disabled",
+      "passed": true,
+      "task_status": "completed",
+      "quality_status": "disabled",
+      "rounds": 1
+    },
+    {
+      "name": "approved",
+      "passed": true,
+      "task_status": "completed",
+      "quality_status": "passed",
+      "rounds": 1
+    },
+    {
+      "name": "quality_feedback",
+      "passed": true,
+      "task_status": "completed",
+      "quality_status": "passed",
+      "rounds": 2
+    },
+    {
+      "name": "three_round_budget",
+      "passed": true,
+      "task_status": "partial",
+      "quality_status": "changes_requested",
+      "rounds": 3
+    },
+    {
+      "name": "human_review",
+      "passed": true,
+      "task_status": "needs_review",
+      "quality_status": "needs_review",
+      "rounds": 1
+    },
+    {
+      "name": "review_exhausted",
+      "passed": true,
+      "task_status": "partial",
+      "quality_status": "error",
+      "rounds": 2
+    },
+    {
+      "name": "execution_feedback_first",
+      "passed": true,
+      "task_status": "completed",
+      "quality_status": "passed",
+      "rounds": 2
+    },
+    {
+      "name": "source_defect",
+      "passed": true,
+      "task_status": "needs_review",
+      "quality_status": "not_run",
+      "rounds": 1
+    },
+    {
+      "name": "duplicate",
+      "passed": true,
+      "task_status": "partial",
+      "quality_status": "not_run",
+      "rounds": 2
+    },
+    {
+      "name": "passing_test_removed",
+      "passed": true,
+      "task_status": "partial",
+      "quality_status": "not_run",
+      "rounds": 2
+    }
+  ],
+  "wheel": {
+    "success": true,
+    "checks": [
+      "build-wheels",
+      "wheel-review-resources",
+      "install-wheels",
+      "installed-quality-cli"
+    ],
+    "isolation": "Python -I with one integrated non-editable wheel in --target; reuse current locked third-party dependencies"
+  },
+  "browser_demo": {
+    "mode": "offline",
+    "task_status": "completed",
+    "selected_round": 2,
+    "exported_quality_approved": true,
+    "total_external_requests": 0,
+    "pytest_processes": 2,
+    "test_diffs": [
+      {
+        "from_round": 1,
+        "to_round": 2,
+        "available": true,
+        "added": 3,
+        "removed": 0,
+        "lines": [
+          "@@ -5,3 +5,6 @@",
+          " ",
+          " def test_above_threshold():",
+          "     assert discounted_total(150) == 135",
+          "+",
+          "+def test_at_threshold():",
+          "+    assert discounted_total(100) == 90"
+        ]
+      }
+    ],
+    "rounds": [
+      {
+        "round": 1,
+        "passed": 2,
+        "line_percent": 100.0,
+        "branch_percent": 100.0,
+        "matrix": {
+          "total": 3,
+          "covered": 2,
+          "percent": 66.7,
+          "rows": [
+            {
+              "requirement": "金额为 50 时返回 50。",
+              "requirement_id": "R01",
+              "status": "covered",
+              "evidence_id": "test_below_threshold@4.4",
+              "finding_id": null,
+              "test": "test_below_threshold",
+              "line": 4,
+              "assertion": "assert discounted_total(50) == 50",
+              "scenario_ids": [
+                "below_threshold"
+              ]
+            },
+            {
+              "requirement": "金额为 150 时返回 135。",
+              "requirement_id": "R02",
+              "status": "covered",
+              "evidence_id": "test_above_threshold@7.4",
+              "finding_id": null,
+              "test": "test_above_threshold",
+              "line": 7,
+              "assertion": "assert discounted_total(150) == 135",
+              "scenario_ids": [
+                "above_threshold"
+              ]
+            },
+            {
+              "requirement": "金额恰好为 100 时返回 90。",
+              "requirement_id": "R03",
+              "status": "missing",
+              "evidence_id": null,
+              "finding_id": "boundary-100",
+              "description": "缺少恰好达到折扣门槛的验证。"
+            }
+          ]
+        },
+        "evidence_verified": true
+      },
+      {
+        "round": 2,
+        "passed": 3,
+        "line_percent": 100.0,
+        "branch_percent": 100.0,
+        "matrix": {
+          "total": 3,
+          "covered": 3,
+          "percent": 100.0,
+          "rows": [
+            {
+              "requirement": "金额为 50 时返回 50。",
+              "requirement_id": "R01",
+              "status": "covered",
+              "evidence_id": "test_below_threshold@4.4",
+              "finding_id": null,
+              "test": "test_below_threshold",
+              "line": 4,
+              "assertion": "assert discounted_total(50) == 50",
+              "scenario_ids": [
+                "below_threshold"
+              ]
+            },
+            {
+              "requirement": "金额为 150 时返回 135。",
+              "requirement_id": "R02",
+              "status": "covered",
+              "evidence_id": "test_above_threshold@7.4",
+              "finding_id": null,
+              "test": "test_above_threshold",
+              "line": 7,
+              "assertion": "assert discounted_total(150) == 135",
+              "scenario_ids": [
+                "above_threshold"
+              ]
+            },
+            {
+              "requirement": "金额恰好为 100 时返回 90。",
+              "requirement_id": "R03",
+              "status": "covered",
+              "evidence_id": "test_at_threshold@10.4",
+              "finding_id": null,
+              "test": "test_at_threshold",
+              "line": 10,
+              "assertion": "assert discounted_total(100) == 90",
+              "scenario_ids": [
+                "at_threshold"
+              ]
+            }
+          ]
+        },
+        "evidence_verified": true
+      }
+    ],
+    "feedback": [
+      {
+        "type": "quality_feedback",
+        "source_round": 1,
+        "consumer_round": 2,
+        "consumer_node": "test_generation",
+        "consumed": true,
+        "reason": "两个分支均已执行，但两侧样例无法区分大于与大于等于。请增加门槛值测试。"
+      }
+    ]
+  }
+}

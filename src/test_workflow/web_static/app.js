@@ -4,14 +4,69 @@ let activeJob = null;
 let displayedJob = null;
 let inspectedFlowNode = null;
 const flowNodes = [...document.querySelectorAll('[data-node]')];
+const demos = [...document.querySelectorAll('[data-demo]')];
 const nodeDescriptions = Object.fromEntries(flowNodes.map(node => [node.dataset.node,node.querySelector('.node-detail').textContent]));
 const statuses = {queued:'排队中',running:'运行中',finished:'流程结束',failed:'运行失败',completed:'已完成',partial:'部分完成',needs_review:'需要复核'};
 const label = value => statuses[value] || value || '—';
 async function request(url, options) {
   const response = await fetch(url, options);
   const body = await response.json();
-  if (!response.ok) throw new Error(body.error || `请求失败 (${response.status})`);
+  if (!response.ok) throw Object.assign(new Error(body.error || `请求失败 (${response.status})`), {status:response.status});
   return body;
+}
+function part(tag, className, text) {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.textContent = text;
+  return element;
+}
+function renderEvidence(summary) {
+  const rounds = (summary.round_details || []).filter(item => item.quality?.evidence_verified && item.quality.matrix);
+  $('matrix-panel').hidden = !rounds.length;
+  $('matrices').replaceChildren(...rounds.map(({round,quality}) => {
+    const matrix = quality.matrix;
+    const box = part('article','matrix','');
+    box.append(part('strong','matrix-title',`第 ${round} 轮 · ${matrix.covered}/${matrix.total} 有证据（${matrix.percent}%）`));
+    for (const row of matrix.rows) {
+      const detail = part('details','matrix-row','');
+      const label = part('summary','matrix-label','');
+      const state = {covered:'有证据',missing:'缺失',uncertain:'待复核'}[row.status];
+      label.append(part('span','matrix-status ' + row.status,state),part('span','',row.requirement_id + ' · ' + row.requirement));
+      detail.append(label);
+      if (row.status === 'covered') {
+        detail.append(part('div','muted',`场景 ${row.scenario_ids.join('、')} · ${row.test} · 第 ${row.line} 行`),
+          part('pre','',row.assertion));
+      } else {
+        detail.append(part('div','muted',row.finding_id + ' · ' + row.description));
+        detail.open = true;
+      }
+      box.append(detail);
+    }
+    return box;
+  }));
+  const diffs = summary.test_diffs || [];
+  $('diff-panel').hidden = !diffs.length;
+  $('diffs').replaceChildren(...diffs.map(change => {
+    const block = part('details','test-diff','');
+    block.open = true;
+    const feedback = (summary.messages || []).find(item => item.consumer_round === change.to_round &&
+      item.source_round === change.from_round && item.consumed && item.consumer_node === 'test_generation');
+    const reason = {execution_feedback:'执行反馈',quality_feedback:'质量反馈'}[feedback?.type];
+    const heading = part('summary','',`第 ${change.from_round} → ${change.to_round} 轮${reason ? ' · ' + reason : ''}`);
+    block.append(heading);
+    if (!change.available || !change.lines.length) {
+      block.append(part('p','muted',change.available ? '两轮代码行相同' : '缺少可比较的候选代码'));
+    } else {
+      heading.append(part('span','delta-add',' ＋' + change.added),part('span','delta-remove',' −' + change.removed));
+      const code = part('pre','patch','');
+      for (const line of change.lines) {
+        const kind = ({'+':'add','-':'remove','@':'range'})[line[0]] || 'same';
+        code.append(part('span',kind,line + '\n'));
+      }
+      block.append(code);
+    }
+    return block;
+  }));
 }
 function render(job) {
   if (displayedJob?.id !== job.id) inspectedFlowNode = null;
@@ -22,6 +77,13 @@ function render(job) {
   $('request-error').textContent = job.error || '';
   const state = job.state || {};
   const summary = job.summary || {};
+  const mode = state.config?.mode || summary.mode || job.mode;
+  $('run-mode').textContent = mode === 'offline' ? '离线演示 · 固定模型回复 · 本机执行'
+    : mode === 'real' ? '自定义任务 · DeepSeek' : '';
+  $('demo-inputs').hidden = mode !== 'offline' || !state.agent_state;
+  $('demo-source').textContent = state.agent_state?.source_info?.source_code || '';
+  $('demo-spec').textContent = state.agent_state?.behavior_specification || '';
+  renderEvidence(summary);
   $('task-status').textContent = label(summary.task_status || state.task_status);
   $('stop-reason').textContent = summary.stop_reason || state.stop_reason || '—';
   $('selected-round').textContent = summary.selected_round || state.selected_round || '—';
@@ -123,33 +185,47 @@ for (const node of flowNodes) node.addEventListener('click', () => {
 });
 const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 async function poll(identity) {
+  let failures = 0;
   while (true) {
     try {
       const job = await request(`/api/runs/${identity}`);
       render(job);
+      failures = 0;
       if (['finished','failed'].includes(job.status)) return;
     } catch (error) {
+      if (error.status === 404 || ++failures >= 5) {
+        sessionStorage.removeItem('workflowJob');
+        throw error;
+      }
       $('request-error').textContent = `${error.message}；正在重试读取任务状态…`;
     }
     await delay(1200);
   }
 }
-$('run-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  if (activeJob) return;
-  $('submit').disabled = true;
+function controls(busy) {
+  $('submit').disabled = busy || !modelReady;
+  for (const button of demos) button.disabled = busy;
+}
+async function launch(payload) {
+  if (activeJob || (!payload.demo && !modelReady)) return;
+  activeJob = 'submitting';
+  controls(true);
   $('request-error').textContent = '';
   try {
-    const payload = {source:$('source').value, spec:$('spec').value,
-      max_rounds:Number($('max-rounds').value), timeout:Number($('timeout').value),
-      quality_review_enabled:$('quality-review').checked};
     const job = await request('/api/runs', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     activeJob = job.id;
-    render({...job,events:[],messages:[],outputDir:'正在创建任务目录…'});
+    render({...job,mode:payload.demo ? 'offline' : 'real',events:[],messages:[],outputDir:'正在创建任务目录…'});
     sessionStorage.setItem('workflowJob', activeJob);
     await poll(activeJob);
   } catch (error) { $('request-error').textContent = error.message; }
-  finally { activeJob = null; $('submit').disabled = !modelReady; }
+  finally { activeJob = null; controls(false); }
+}
+for (const button of demos) button.addEventListener('click', () => launch({demo:button.dataset.demo}));
+$('run-form').addEventListener('submit', event => {
+  event.preventDefault();
+  return launch({source:$('source').value, spec:$('spec').value,
+    max_rounds:Number($('max-rounds').value), timeout:Number($('timeout').value),
+    quality_review_enabled:$('quality-review').checked});
 });
 async function init() {
   try {
@@ -157,7 +233,7 @@ async function init() {
     const config = bootstrap.config;
     modelReady = config.ready;
     $('config-status').textContent = config.ready ? `DeepSeek · ${config.model}` : 'DeepSeek 未配置';
-    if (!modelReady) $('request-error').textContent = '请在服务器 .env 中配置 DeepSeek 模型与密钥后刷新页面。';
+    if (!modelReady) $('model-hint').textContent = '自定义任务需先配置 .env，离线演示可直接运行。';
     $('max-rounds').value = config.max_rounds;
     $('timeout').value = config.timeout;
     $('quality-review').checked = config.quality_review_enabled ?? false;
@@ -168,7 +244,7 @@ async function init() {
         if (!['finished','failed'].includes(job.status)) { activeJob = previous; await poll(previous); }
       } catch { sessionStorage.removeItem('workflowJob'); }
     }
-    activeJob = null; $('submit').disabled = !modelReady;
   } catch (error) { $('request-error').textContent = error.message; }
+  finally { activeJob = null; controls(false); }
 }
 init();

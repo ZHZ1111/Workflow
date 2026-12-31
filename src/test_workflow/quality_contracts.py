@@ -41,14 +41,43 @@ class Finding(ContractModel):
         return self
 
 
+class RequirementCheck(ContractModel):
+    requirement_id: FindingId
+    status: Literal["covered", "missing", "uncertain"]
+    evidence_id: ReviewText | None = None
+    finding_id: FindingId | None = None
+
+    @model_validator(mode="after")
+    def one_source(self):
+        if self.status == "covered":
+            if self.evidence_id is None or self.finding_id is not None:
+                raise ValueError("covered requirements must cite an assertion")
+        elif self.finding_id is None or self.evidence_id is not None:
+            raise ValueError("unresolved requirements must cite a finding")
+        return self
+
+
 class ReviewDecision(ContractModel):
     verdict: Literal["approve", "request_revision", "request_review"]
     summary: ReviewText
     findings: Annotated[tuple[Finding, ...], Field(max_length=20)] = ()
     questions: Annotated[tuple[ReviewText, ...], Field(max_length=10)] = ()
+    matrix: tuple[RequirementCheck, ...] = Field(default=(), max_length=80, exclude_if=lambda rows: not rows)
 
     @model_validator(mode="after")
     def consistent_verdict(self):
+        if len({row.requirement_id for row in self.matrix}) != len(self.matrix):
+            raise ValueError("each requirement must occur only once")
+        for row in self.matrix:
+            if row.status == "covered":
+                continue
+            finding = next((item for item in self.findings if item.finding_id == row.finding_id), None)
+            if self.verdict == "approve" or not finding or not finding.blocking:
+                raise ValueError("unresolved requirements need a blocking finding and cannot be approved")
+            if row.status == "uncertain" and (
+                self.verdict != "request_review" or finding.category != "ambiguous_specification"
+            ):
+                raise ValueError("uncertain requirements need an ambiguity finding and human review")
         ids = [finding.finding_id for finding in self.findings]
         if len(set(ids)) != len(ids):
             raise ValueError("finding IDs must be unique within one decision")

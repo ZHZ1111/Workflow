@@ -35,6 +35,22 @@ ReviewDecision 的 verdict 仅为 approve/request_revision/request_review。appr
 
 批准与反馈绑定候选，只有当前有效批准才能支撑质量完成和导出。质量补充仍须通过原候选校验与历史通过测试保护。
 
+### 规格条款和证据
+
+宿主在 [requirements.py](../src/test_workflow/requirements.py) 中确定条款与可引用的断言。优先读取独占一行的 `[R01] 规格原文`，也允许前置 Markdown 列表标记。无显式编号且启用 `auto_requirements` 时优先用列表项，其次用正文行，按中文分号拆分。标题、代码围栏内容和表格不作为自动列表项。无可提取正文时回退到整份规格。上限 80 条。生产 DeepSeek 审查自动开启此选项，旧记录默认关闭。
+
+`ReviewDecision.matrix` 必须恰好列出所有条款，每个编号一次。条款的文本、测试内容和行号由宿主解析，审查者只返回编号和引用。
+
+| 状态 | 示例 | 提交条件 |
+|---|---|---|
+| 有证据 | `{"requirement_id":"R03","status":"covered","evidence_id":"test_at_threshold@10.4"}` | 来自本轮已映射测试的直接断言或 `pytest.raises` 语句，并有真实通过记录 |
+| 缺失 | `{"requirement_id":"R03","status":"missing","finding_id":"boundary-100"}` | 关联引用对应条款原文的阻塞发现，禁止批准 |
+| 待复核 | `{"requirement_id":"R03","status":"uncertain","finding_id":"ambiguous-limit"}` | 关联规格歧义和具体问题，进入人工复核 |
+
+校验以当轮候选和已登记的 `pytest_result.json` 为准，在提交、读取上一轮反馈、最终批准和只读检查时执行。结构可核对，不能推断每个断言的语义是否充分。引用格式为测试名、行号和 Python AST 列偏移。目录保守排除嵌套函数、条件分支内的断言和常量断言。没有矩阵的历史回复保留原序列化格式。
+
+摘要 `round_details[].quality.matrix` 提供分母、证据数、百分比和解析后的条目。Web 只展示核验通过的矩阵。`test_diffs` 按相邻轮次比较生成代码，缺少一侧代码时标为不可比较，反馈标签依据下一轮的真实消息消费记录。
+
 ## 记录与兼容
 
 状态与 JSONL 各自落盘，节点 Context/Result 和证据可串联查看。摘要当前版本为 1.2，`model_usage` 区分 generation/review/total；未知请求量或 token 保留 null，不伪装成零。业务生成请求计数与总请求分别保留。

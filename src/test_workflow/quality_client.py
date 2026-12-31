@@ -18,6 +18,7 @@ from test_workflow.agents.test_generation.core.models import ContractModel, Text
 
 from .quality_contracts import ReviewDecision, ReviewTelemetry
 from .quality_prompts import ReviewContext, build_review_prompt, build_review_repair_prompt
+from .requirements import resolve_checks
 
 MAX_RESPONSE_CHARS = 512_000
 MAX_HTTP_RESPONSE_BYTES = 2_000_000
@@ -257,11 +258,18 @@ class DeepSeekReviewClient:
                             decision = None
                             if finish == "stop":
                                 try:
-                                    decision = parse_review_decision(content)
+                                    parsed = parse_review_decision(content)
                                 except ValidationError as error:
                                     diagnostics = _diagnostics(error)
                                 except (ValueError, RecursionError):
                                     diagnostics = ({"path": "<root>", "type": "invalid_json"},)
+                                else:
+                                    try:
+                                        resolve_checks(parsed, context.specification, context.auto_requirements,
+                                                       context.candidate.generated)
+                                        decision = parsed
+                                    except ValueError:
+                                        diagnostics = ({"path": "matrix", "type": "check_all_ids_and_assertion_references"},)
                             if decision is not None:
                                 return ReviewResponse(decision=decision, raw_response=content, telemetry=telemetry())
                             if repairs >= self._retry.max_format_repairs or attempts >= limit:

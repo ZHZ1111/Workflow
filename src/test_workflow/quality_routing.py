@@ -8,6 +8,7 @@ from .adapters.quality import load_review_inputs
 from .contracts import AgentContext, AgentResult, QualityAssessment, StatePatch
 from .quality_client import ReviewResponse
 from .quality_contracts import Finding, validate_review_evidence
+from .requirements import verified_matrix
 from .state import WorkflowState
 from .storage import verify_artifact
 
@@ -60,6 +61,7 @@ def validate_quality_result(state: WorkflowState, result: AgentResult, inbox) ->
             or quality.spec_sha256 != hashlib.sha256(prepared.review.specification.encode("utf-8")).hexdigest()
             or (result.review.format_repairs is not None and result.review.format_repairs > 1)):
         raise ValueError("quality result differs from its host inputs or saved response")
+    verified_matrix(state, quality.decision, quality.round, prepared.evidence)
     validate_review_evidence(quality.decision, specification=prepared.review.specification,
                              test_code=prepared.review.candidate.generated.code,
                              target_functions=tuple(item.name for item in prepared.review.source_info.functions))

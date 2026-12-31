@@ -11,6 +11,7 @@ from test_workflow.agents.test_generation.core.models import (
 
 from .contracts import ExecutionAssessment, QualityAssessment, StableId
 from .quality_contracts import ReviewDecision
+from .requirements import assertions, requirements
 
 LOG_EXCERPT_CHARS = 8000
 
@@ -22,6 +23,7 @@ class ReviewContext(ContractModel):
     round: RoundNumber
     candidate_id: Text
     specification: Text
+    auto_requirements: bool = False
     source_info: SourceInfo
     candidate: CandidateRound
     execution_assessment: ExecutionAssessment
@@ -89,6 +91,15 @@ findings against the current candidate; do not repeat resolved issues just to fo
 another round. The host owns all scheduling and budgets. The final candidate may still
 be approved, and budget exhaustion must not change an honest review verdict.
 
+For EACH key in requirements return one matrix entry using exactly that requirement_id.
+For covered cite an evidence_id from assertion_catalog. Check the actual test body, input,
+target function and assertion against that clause. Helper-only tests cannot establish
+entry-point behavior. Do not infer immutability or repeatability from totals or coverage.
+For missing cite a blocking finding_id quoting that clause and request_revision.
+For uncertain cite a blocking ambiguity finding and request_review. Never approve gaps.
+When requirements is empty return an empty matrix. Also review the rest of the spec.
+Do not require object identity or fresh allocation when only value equality is specified.
+
 Return exactly one ReviewDecision JSON object matching the JSON Schema below. Do not
 return Markdown, prose outside JSON, replacement test code, commands, file paths as
 host instructions, run identities, timestamps, status patches, or artifact references.
@@ -110,7 +121,10 @@ def build_review_prompt(context: ReviewContext) -> ReviewPrompt:
         value = getattr(observed, channel)
         execution_data[channel] = value[:LOG_EXCERPT_CHARS]
         execution_data[f"{channel}_truncated"] = getattr(observed, f"{channel}_truncated") or len(value) > LOG_EXCERPT_CHARS
+    scope = requirements(context.specification, context.auto_requirements)
     data = {
+        "requirements": scope,
+        "assertion_catalog": assertions(context.candidate.generated) if scope else {},
         "candidate_id": context.candidate_id,
         "specification": context.specification,
         "source_facts": context.source_info.model_dump(mode="json", exclude={"source_path"}),

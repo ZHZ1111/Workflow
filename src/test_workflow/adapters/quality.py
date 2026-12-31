@@ -14,6 +14,7 @@ from test_workflow.agents.test_generation.core.workspace import round_directory
 from ..contracts import AgentContext, ArtifactRef, ExecutionAssessment, QualityAssessment
 from ..quality_client import ReviewResponse
 from ..quality_contracts import validate_review_evidence
+from ..requirements import verified_matrix
 from ..quality_prompts import ReviewContext
 from ..state import utc_now
 from ..storage import atomic_write, file_digest, task_path, verify_artifact
@@ -161,6 +162,7 @@ def load_review_inputs(context: AgentContext, max_request_attempts: int) -> Prep
             verify_artifact(root, ref)
 
     review = ReviewContext(run_id=state.run_id, round=number, candidate_id=assessment.candidate_id,
+                           auto_requirements=state.config.auto_requirements,
                            specification=business.behavior_specification, source_info=business.source_info,
                            candidate=candidate, execution_assessment=assessment, history_reviews=state.quality_assessments,
                            max_rounds=state.config.max_rounds, max_request_attempts=max_request_attempts)
@@ -183,6 +185,7 @@ def validate_quality_response(context: AgentContext, prepared: PreparedReview, r
     if any(review_directory(context).iterdir()):
         raise QualityGateError("quality_output_changed_during_review")
     try:
+        verified_matrix(context.state, response.decision, context.round, prepared.evidence)
         validate_review_evidence(response.decision, specification=prepared.review.specification,
                                  test_code=prepared.review.candidate.generated.code,
                                  target_functions=tuple(item.name for item in prepared.review.source_info.functions))

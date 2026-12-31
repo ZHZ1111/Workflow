@@ -1,0 +1,4 @@
+# These exact snapshots are verified by SHA-256, including line endings.
+subject.py -text
+spec.md -text
+cases/*.py -text

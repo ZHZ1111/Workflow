@@ -1,0 +1,19 @@
+{
+  "verdict": "request_revision",
+  "summary": "两个分支均已执行，但两侧样例无法区分大于与大于等于。请增加门槛值测试。",
+  "matrix": [
+    {"requirement_id": "R01", "status": "covered", "evidence_id": "test_below_threshold@4.4"},
+    {"requirement_id": "R02", "status": "covered", "evidence_id": "test_above_threshold@7.4"},
+    {"requirement_id": "R03", "status": "missing", "finding_id": "boundary-100"}
+  ],
+  "findings": [{
+    "finding_id": "boundary-100",
+    "category": "missing_boundary",
+    "blocking": true,
+    "target_functions": ["discounted_total"],
+    "related_tests": ["test_below_threshold", "test_above_threshold"],
+    "spec_quote": "金额恰好为 100 时返回 90。",
+    "description": "缺少恰好达到折扣门槛的验证。",
+    "suggested_case": "保留已有测试，增加断言 discounted_total(100) == 90。"
+  }]
+}

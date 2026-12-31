@@ -13,8 +13,10 @@ class ResultSummaryNode:
             raise ValueError("summary node requires a committed testing conclusion")
         selected = state.agent_state.history[state.selected_round - 1] if state.selected_round else None
         directory = context.run_dir / "extensions" / f"{context.round:02d}"
-        directory.mkdir(parents=True, exist_ok=False)
-        path = directory / "result_summary.json"
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{context.agent_id}.json"
+        if path.exists():
+            raise FileExistsError("extension report already exists")
         data = {
             "schema_version": "1.0", "run_id": state.run_id,
             "phase": "business_conclusion_before_export", "workflow_status": state.workflow_status,

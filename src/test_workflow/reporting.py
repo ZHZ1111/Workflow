@@ -1,5 +1,6 @@
 """Evidence-backed summaries and Markdown reports; inspection never writes."""
 
+import difflib
 import json
 import shutil
 from urllib.parse import quote
@@ -17,6 +18,20 @@ ROLES = {
     "test_quality_review": "依据规格审查测试场景并提出带证据的质量反馈；不执行测试或改写候选。",
     "result_summary": "读取已提交结论并保存摘要；无模型调用，不改变业务结论。",
 }
+
+
+def candidate_diffs(history):
+    """Compare actual adjacent generated snapshots, independently of export selection."""
+    changes = []
+    for previous, current in zip(history, history[1:]):
+        left = previous.generated and previous.generated.code
+        right = current.generated and current.generated.code
+        available = left is not None and right is not None
+        lines = list(difflib.unified_diff(left.splitlines(), right.splitlines(), n=3, lineterm=""))[2:] if available else []
+        changes.append({"from_round": previous.number, "to_round": current.number, "available": available,
+                        "added": sum(line.startswith("+") for line in lines),
+                        "removed": sum(line.startswith("-") for line in lines), "lines": lines})
+    return changes
 
 
 def build_summary(state: WorkflowState, final=None, *, strict_quality=False) -> dict:
@@ -95,6 +110,7 @@ def build_summary(state: WorkflowState, final=None, *, strict_quality=False) -> 
         "started_at": state.started_at.isoformat(), "finished_at": state.finished_at.isoformat() if state.finished_at else None,
         "duration_seconds": (state.finished_at - state.started_at).total_seconds() if state.finished_at else None,
         "rounds": len(rounds), "round_details": rounds, "selected_round": state.selected_round,
+        "test_diffs": candidate_diffs(state.agent_state.history),
         "selection_reason": ("选择当前已通过质量审查的候选；执行与批准证据对应同一轮。"
                              if state.config.quality_review_enabled and state.quality_status == "passed"
                              else "全通过优先，再按目标覆盖、覆盖是否可用、分支/行覆盖和通过数排序；同分保留早轮。") if selected else "没有已执行且可用的候选。",
@@ -216,6 +232,19 @@ def render_report(summary: dict) -> str:
                 rows.append(f"- `{cell(finding['finding_id'])}` / {cell(finding['category'])} / 阻塞 {finding['blocking']}：{cell(finding['description'])}；函数 {cell(finding['target_functions'])}；测试 {cell(finding['related_tests'])}。")
                 rows.append(f"  规格原文：{cell(finding['spec_quote'])}；测试原文：{cell(finding['test_code_quote'])}；建议场景：{cell(finding['suggested_case'])}。")
             rows.extend(f"- 规格问题：{cell(question)}" for question in assessment["decision"]["questions"])
+        matrix = quality.get("matrix")
+        if matrix:
+            rows += ["", f"#### 规格覆盖矩阵 · {matrix['covered']}/{matrix['total']}（{matrix['percent']}%）", "",
+                     "仅统计审查范围内有对应断言且测试通过的条款。语义匹配由审查者判断。", "",
+                     "| 编号 | 规格 | 状态 | 场景 | 测试与行号 | 断言或待补证据 |", "|---|---|---|---|---|---|"]
+            for check in matrix["rows"]:
+                status = {"covered": "有证据", "missing": "缺失", "uncertain": "待复核"}[check["status"]]
+                detail = check.get("assertion") or f"{check['finding_id']} · {check['description']}"
+                location = f"{check['test']} L{check['line']}" if check.get("test") else "—"
+                scenarios = ", ".join(check.get("scenario_ids", [])) or "—"
+                rows.append(f"| {check['requirement_id']} | {cell(check['requirement'])} | {status} | "
+                            f"{cell(scenarios)} | {cell(location)} | {cell(detail)} |")
+            rows.append("")
         for feedback in quality["feedback"]:
             rows.append(f"- 质量反馈 `{feedback['message_id']}`：来源第 {feedback['source_round']} 轮，已消费 {feedback['consumed']}，消费轮次 {cell(feedback['consumer_round'])}，节点 {cell(feedback['consumer_node'])}。")
     rows += ["", "## 消息与路由", "", "| 消息 | 来源轮次/候选 | 发送 → 接收 | 已消费 / 消费轮次 | 证据 |", "|---|---|---|---|---|"]

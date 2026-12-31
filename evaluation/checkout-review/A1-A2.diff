@@ -1,0 +1,21 @@
+--- cases/A1.py
++++ cases/A2.py
+@@ -194,0 +195,18 @@
++def test_checkout_inmutability():
++    items = [[1000, 2], (500, 3)]
++    snapshot = [[1000, 2], (500, 3)]
++    result = checkout(items, membership="silver")
++    assert result["subtotal"] == 3500
++    assert items == snapshot
++
++
++def test_checkout_determinism():
++    items = [(2000, 3)]
++    first = checkout(items, membership="gold", coupon="SAVE500")
++    second = checkout(items, membership="gold", coupon="SAVE500")
++    assert first == second
++    assert first is not second
++    assert first == {"subtotal": 6000, "discount": 1100, "shipping": 1200, "total": 6100}
++    assert second == {"subtotal": 6000, "discount": 1100, "shipping": 1200, "total": 6100}
++
++

@@ -80,6 +80,28 @@ def prompt_data(prompt):
     return json.loads(prompt.user_prompt.removeprefix("REVIEW_DATA_JSON_START\n").removesuffix("\nREVIEW_DATA_JSON_END"))
 
 
+def test_review_service_automatically_catalogs_spec_and_repairs_unsubstantiated_approval(config, tmp_path):
+    from test_workflow.config import WorkflowConfig
+    from test_workflow.reporting import inspect_summary
+    from test_workflow.service import fixture_client, run_workflow
+
+    spec = tmp_path / "spec.md"
+    spec.write_text("- 单价 12，数量 3 时总额为 36。", encoding="utf-8")
+    evidence = "test_total_normal@5.4"
+    matrix = [{"requirement_id": "R01", "status": "covered", "evidence_id": evidence}]
+    review, requests, _ = client_for(config, [completion(), completion(json.dumps(dict(APPROVAL, matrix=matrix)))])
+    state = run_workflow(source=DATA / "calculation.py", specification=spec, output=tmp_path / "job",
+                         config=WorkflowConfig(mode="offline", quality_review_enabled=True),
+                         client=fixture_client("calculation"), review_client=review)
+    assert len(requests) == 2 and state.config.auto_requirements
+    assert evidence in requests[0].content.decode()
+    assert "check_all_ids_and_assertion_references" in requests[1].content.decode()
+    quality = inspect_summary(state)["round_details"][0]["quality"]
+    assert quality["telemetry"]["format_repairs"] == 1
+    assert quality["matrix"]["rows"][0]["assertion"] == "assert calculate_total(12, 3) == 36"
+    assert quality["status"] == "passed"
+
+
 def later_context(context):
     ref = lambda kind: ArtifactRef(path=f"old/{kind}.json", kind=kind, sha256="a" * 64,
                                    round=1, candidate_id=context.candidate_id)

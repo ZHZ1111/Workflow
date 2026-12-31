@@ -14,11 +14,12 @@ from test_workflow.agents.test_generation.core.prompts import build_feedback_con
 from ..contracts import AgentContext, ExecutionAssessment, QualityAssessment
 from ..quality_client import ReviewResponse
 from ..quality_contracts import validate_review_evidence
+from ..requirements import verified_matrix
 from ..quality_routing import quality_revision_stop
 from ..storage import verify_artifact
 
 
-def validate_quality_record(state, quality: QualityAssessment) -> ExecutionAssessment:
+def validate_quality_record(state, quality: QualityAssessment) -> dict | None:
     """Bind a committed review to the same spec, candidate and real observation."""
     root, business, number = state.run_dir, state.agent_state, quality.round
     candidate = business.history[number - 1]
@@ -82,7 +83,7 @@ def validate_quality_record(state, quality: QualityAssessment) -> ExecutionAsses
     validate_review_evidence(quality.decision, specification=business.behavior_specification,
                              test_code=candidate.generated.code,
                              target_functions=tuple(item.name for item in business.source_info.functions))
-    return execution
+    return verified_matrix(state, quality.decision, number, quality.evidence)
 
 
 def validate_quality_revision(context: AgentContext) -> QualityAssessment:

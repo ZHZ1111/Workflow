@@ -10,9 +10,10 @@ from test_workflow.agents.test_generation.core.tools import analyze_source
 
 from .config import WorkflowConfig
 from .contracts import AgentContext, AgentResult, StatePatch, ExecutionAssessment, QualityAssessment
-from .definitions import WorkflowDefinition
+from .definitions import CORE, WorkflowDefinition
 from .events import EventWriter, MessageWriter
 from .registry import AgentRegistry
+from .requirements import requirements
 from .quality_routing import validate_quality_result
 from .state import StateStore, WorkflowState, utc_now
 from .storage import atomic_write, verify_artifact
@@ -20,6 +21,26 @@ from .storage import atomic_write, verify_artifact
 
 class HandoffError(ValueError):
     """A node output cannot be committed to this workflow."""
+
+
+def check_permissions(node, result: AgentResult) -> None:
+    """Only host-defined core roles may propose changes to business state."""
+    if node.agent_id == "test_generation":
+        if result.assessment or result.quality_assessment or result.review:
+            raise HandoffError("generation cannot submit observations")
+    elif node.agent_id == "test_execution":
+        if (result.generation or result.patch.api_calls_delta or result.patch.token_usage
+                or result.patch.token_usage_reported):
+            raise HandoffError("execution cannot write model usage")
+    elif node.agent_id != "test_quality_review":
+        if (result.patch != StatePatch() or result.messages or result.assessment or result.generation
+                or result.quality_assessment or result.review):
+            raise HandoffError("extension cannot propose business data or messages")
+        prefix = f"extensions/{result.round:02d}/{node.agent_id}"
+        for ref in result.artifacts:
+            if (node.writes != "report" or ref.kind != "report" or
+                    not (ref.path == prefix + ".json" or ref.path.startswith(prefix + "/"))):
+                raise HandoffError("extension must have permission and own its report path")
 
 
 def create_run(*, source: Path, specification: Path, output: Path,
@@ -32,6 +53,8 @@ def create_run(*, source: Path, specification: Path, output: Path,
     spec = specification.read_text(encoding="utf-8")
     if not spec.strip():
         raise ValueError("a nonempty UTF-8 behavior specification is required")
+    if config.quality_review_enabled:
+        requirements(spec, config.auto_requirements)
     run_id = f"run-{uuid4().hex}"
     if output.is_symlink() or output.is_junction():
         raise ValueError("output cannot be a link")
@@ -158,6 +181,7 @@ class WorkflowRunner:
         node = next((node for node in self.definition.nodes if node.agent_id == result.agent_id), None)
         if node is None:
             raise HandoffError("result node is not declared in this workflow")
+        check_permissions(node, result)
         if consumed and consumed != tuple(message.message_id for message in self._inbox(state, node)):
             raise HandoffError("consumption must match the current unique expected handoff")
         paths = {item.path for item in state.artifacts}
@@ -258,21 +282,21 @@ class WorkflowRunner:
         if initial.workflow_status != "pending":
             raise ValueError("only new pending tasks can run; persisted tasks are read-only")
         measured = initial.config.mode != "demo"
+        core = {node.agent_id: node for node in self.definition.nodes if node.agent_id in CORE}
         if measured and (
-            len(self.definition.nodes) < 2
-            or tuple(node.agent_id for node in self.definition.nodes[:2]) != ("test_generation", "test_execution")
+            "test_generation" not in core or "test_execution" not in core
+            or core["test_execution"].receives_from != "test_generation"
             or not any(route.sender == "test_execution" and route.receiver == "test_generation"
                        for route in self.definition.feedback_routes)
         ):
             raise ValueError("testing requires generation, execution and a declared feedback edge")
-        review_nodes = tuple(node for node in self.definition.nodes if node.agent_id == "test_quality_review")
+        review_node = core.get("test_quality_review")
         if initial.config.quality_review_enabled:
-            if (not measured or len(review_nodes) != 1 or len(self.definition.nodes) < 3
-                    or self.definition.nodes[2] != review_nodes[0] or review_nodes[0].receives_from != "test_execution"
+            if (not measured or review_node is None or review_node.receives_from != "test_execution"
                     or not any(route.sender == "test_quality_review" and route.receiver == "test_generation"
                                for route in self.definition.feedback_routes)):
                 raise ValueError("enabled quality review requires its declared node, dependency and feedback route")
-        elif review_nodes:
+        elif review_node:
             raise ValueError("a quality workflow requires quality_review_enabled")
         state = WorkflowState.model_validate_json(initial.canonical_json())
         store = StateStore(state.run_dir)
@@ -311,6 +335,7 @@ class WorkflowRunner:
             if (result.run_id, result.round, result.agent_id) != (state.run_id, state.current_round, state.current_node):
                 raise HandoffError("result belongs to another task, round or node")
             if result.status == "error":
+                check_permissions(node, result)
                 if result.generation and result.generation.external_requests is not None:
                     state = state.updated(agent_state=state.agent_state.updated(
                         api_calls=state.agent_state.api_calls + result.generation.external_requests))
@@ -335,6 +360,10 @@ class WorkflowRunner:
             node_started = None
             return result
 
+        def observe(phase):
+            for extension in self.definition.at(phase):
+                invoke(extension)
+
         def finalize(status, stop, action=AgentAction.FINISH, **quality_updates):
             nonlocal state
             selected = self._selected_candidate(state)
@@ -352,16 +381,18 @@ class WorkflowRunner:
                     invoke(node)
             else:
                 while True:
-                    generated = invoke(self.definition.nodes[0])
+                    generated = invoke(core["test_generation"])
                     candidate = state.agent_state.history[-1] if state.agent_state.history else None
                     if (candidate is None or candidate.number != state.current_round
                             or generated.patch.next_action not in {AgentAction.RUN_TESTS, AgentAction.REPAIR_GENERATED_TEST,
                                                                  AgentAction.REQUEST_REVIEW, AgentAction.FINISH}):
                         raise HandoffError("generation did not supply a routable candidate")
-                    evaluated = invoke(self.definition.nodes[1])
+                    observe("before_execution")
+                    evaluated = invoke(core["test_execution"])
                     assessment = evaluated.assessment
                     if assessment is None:
                         raise HandoffError("execution requires a structured assessment")
+                    observe("after_execution")
                     decision = choose_action(state.agent_state)
                     if assessment.integrity_error and (
                         assessment.integrity_error not in {"source_changed_during_execution", "tests_changed_during_execution"}
@@ -388,7 +419,8 @@ class WorkflowRunner:
                     if assessment.action not in {AgentAction.FINISH, AgentAction.REQUEST_REVIEW} or assessment.stop_reason is None:
                         raise HandoffError("unknown or incomplete terminal recommendation")
                     if state.config.quality_review_enabled and assessment.task_status == TaskStatus.COMPLETED:
-                        reviewed = invoke(review_nodes[0])
+                        reviewed = invoke(review_node)
+                        observe("after_review")
                         verdict = reviewed.quality_assessment.decision.verdict
                         save_event("route_selected", node="test_quality_review", round=state.current_round,
                                    action={"approve": "quality_approved", "request_revision": "quality_revision_requested",
@@ -418,9 +450,7 @@ class WorkflowRunner:
                 # Optional trailing nodes extend the definition without changing the loop.
                 save_event("workflow_stopped", round=state.current_round,
                            action=state.agent_state.next_action.value, stop_reason=state.stop_reason.value)
-                for node in self.definition.nodes[2:]:
-                    if node.agent_id != "test_quality_review":
-                        invoke(node)
+                observe("after_workflow")
             state = state.updated(workflow_status="finished", current_node=None, finished_at=utc_now())
         except Exception as exc:
             # Exception messages may include credentials from injected clients.

@@ -12,28 +12,52 @@ ResultSummaryNode 是无模型尾部节点，通过 `--with-summary` 开启，�
 .\.venv\Scripts\python.exe -m test_workflow run --demo --with-summary --source examples/validation.py --spec examples/validation.md
 ```
 
-## 添加观察型尾部节点
+## 添加观察节点
 
-1. 实现 run 方法，从 context.state 快照读取，只向当前任务的新文件写产物。
-2. 返回合法 AgentResult 和任务内相对 ArtifactRef，不直接保存 WorkflowState。
-3. 使用唯一标识注册实例，在现有定义末尾追加 NodeDefinition。
-4. 验证成功、业务失败和节点错误时的行为，以及产物归属和摘要完整性。
+给 `run_workflow` 传入定义和实例即可。编排器按阶段调度，同一阶段按注册顺序执行。阶段和写入权限各自独立。
+
+| `phase` | 何时调用 | 可读取的新增信息 |
+|---|---|---|
+| `before_execution` | 每轮生成提交后 | 候选、测试计划、校验结果 |
+| `after_execution` | 每轮执行或评估提交后，路由前 | 通过数、覆盖率或没有执行的原因 |
+| `after_review` | 当轮实际提交审查结果后 | 最新审查结论及反馈，要求流程启用质量审查 |
+| `after_workflow`（默认） | 业务结论确定后、报告导出前一次 | 业务状态、停止原因、选中轮次 |
+
+以下示例运行两轮，在每轮执行后打印测试结果。末尾的 `audit` 另获一次报告写入权限。
 
 ```python
-from test_workflow.definitions import TESTING_WORKFLOW, NodeDefinition
+from pathlib import Path
+from test_workflow.config import WorkflowConfig
+from test_workflow.contracts import AgentResult
+from test_workflow.definitions import NodeDefinition
 from test_workflow.nodes.result_summary import ResultSummaryNode
-from test_workflow.workflow import WorkflowRunner
+from test_workflow.service import DATA_ROOT, fixture_client, run_workflow
 
-# registry 已注册两个生产 Agent；initial 是 create_run() 创建的新任务。
-registry.register("result_summary", ResultSummaryNode())
-definition = TESTING_WORKFLOW.updated(
-    name="testing_with_summary",
-    nodes=(*TESTING_WORKFLOW.nodes, NodeDefinition(agent_id="result_summary")),
+class ShowProgress:
+    def run(self, context):
+        execution = context.state.agent_state.history[-1].execution
+        print(context.round, execution.passed if execution else "未执行")
+        return AgentResult(agent_id=context.agent_id, run_id=context.run_id, round=context.round)
+
+state = run_workflow(
+    source=DATA_ROOT / "validation.py", specification=DATA_ROOT / "validation.md",
+    output=Path("outputs/extensions"), exact_output=False,
+    config=WorkflowConfig(mode="offline"), client=fixture_client("validation"),
+    extensions=(
+        (NodeDefinition(agent_id="watch", phase="after_execution"), ShowProgress()),
+        (NodeDefinition(agent_id="audit", writes="report"), ResultSummaryNode()),
+    ),
 )
-final = WorkflowRunner(registry, definition).run(initial)
+print(state.run_dir / "extensions" / f"{state.current_round:02d}" / "audit.json")
 ```
 
-示例使用正式 SUMMARY_WORKFLOW 的相同机制，主循环没有摘要节点专用业务分支。尾部节点在业务结论确定、最终报告导出之前运行，快照中的 workflow_status 此时可以仍为 running。
+### 权限如何生效
+
+默认 `writes="none"`，扩展只能返回空业务提案。显式授予 `writes="report"` 后可以登记 `kind="report"` 的新产物，路径限于 `extensions/{两位轮次}/{agent_id}.json` 或同名子目录。仍需提交对应候选、轮次与 SHA-256。拒绝冒用其他节点的路径、覆盖已登记文件、发送消息、修改业务状态或提交模型用量。错误结果同样受检。
+
+观察节点读取快照，不能订阅或消费核心消息。节点出错会终止流程并记入日志，尾部阶段不保证在异常退出时执行。这些检查约束编排器接受的提案，Python 插件仍和主程序运行在同一进程，只加载可信实现。
+
+底层接口可用 `definition.with_extension(node)` 配合 `registry.register(node.agent_id, instance)`。重复标识、替换核心角色、未开启审查却指定审查后阶段等配置会在运行前被拒绝。回归用例见 [test_extensions.py](../tests/test_extensions.py)。
 
 ## 增加会改变结论的新 Agent
 

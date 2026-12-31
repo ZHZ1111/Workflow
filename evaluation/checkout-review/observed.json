@@ -1,0 +1,74 @@
+{
+  "A1": {
+    "original": {
+      "total": 49,
+      "passed": 49,
+      "failed_tests": []
+    },
+    "reverse_cart": {
+      "total": 49,
+      "passed": 49,
+      "failed_tests": []
+    },
+    "repeat_fee": {
+      "total": 49,
+      "passed": 49,
+      "failed_tests": []
+    }
+  },
+  "A2": {
+    "original": {
+      "total": 51,
+      "passed": 51,
+      "failed_tests": []
+    },
+    "reverse_cart": {
+      "total": 51,
+      "passed": 50,
+      "failed_tests": [
+        "test_checkout_inmutability"
+      ]
+    },
+    "repeat_fee": {
+      "total": 51,
+      "passed": 50,
+      "failed_tests": [
+        "test_checkout_determinism"
+      ]
+    }
+  },
+  "B1": {
+    "original": {
+      "total": 53,
+      "passed": 53,
+      "failed_tests": []
+    },
+    "reverse_cart": {
+      "total": 53,
+      "passed": 53,
+      "failed_tests": []
+    },
+    "repeat_fee": {
+      "total": 53,
+      "passed": 53,
+      "failed_tests": []
+    }
+  },
+  "C1": {
+    "original": {
+      "total": 52,
+      "passed": 52,
+      "failed_tests": []
+    },
+    "reverse_cart": {
+      "total": 52,
+      "passed": 52,
+      "failed_tests": []
+    },
+    "repeat_fee": {
+      "total": 52,
+      "passed": 52,
+      "failed_tests": []
+    }
+  }
+}

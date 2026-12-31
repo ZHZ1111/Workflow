@@ -1,0 +1,9 @@
+{
+  "verdict": "approve",
+  "summary": "原有两个测试保留，新增测试验证了金额恰好为 100 的折扣。",
+  "matrix": [
+    {"requirement_id": "R01", "status": "covered", "evidence_id": "test_below_threshold@4.4"},
+    {"requirement_id": "R02", "status": "covered", "evidence_id": "test_above_threshold@7.4"},
+    {"requirement_id": "R03", "status": "covered", "evidence_id": "test_at_threshold@10.4"}
+  ]
+}

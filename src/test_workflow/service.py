@@ -8,10 +8,11 @@ from .agents.test_execution import TestExecutionAgent
 from .agents.test_generation import TestGenerationAgent
 from .agents.test_quality_review import TestQualityReviewAgent
 from .config import WorkflowConfig
-from .definitions import QUALITY_SUMMARY_WORKFLOW, QUALITY_WORKFLOW, SUMMARY_WORKFLOW, TESTING_WORKFLOW
+from .agents.base import Agent
+from .definitions import QUALITY_SUMMARY_WORKFLOW, QUALITY_WORKFLOW, SUMMARY_WORKFLOW, TESTING_WORKFLOW, NodeDefinition
 from .demo.client import FixtureClient
 from .demo.quality_client import FixtureReviewClient
-from .quality_client import ReviewClient, parse_review_decision
+from .quality_client import DeepSeekReviewClient, ReviewClient, parse_review_decision
 from .nodes.result_summary import ResultSummaryNode
 from .registry import AgentRegistry
 from .state import WorkflowState
@@ -51,7 +52,8 @@ def fixture_review_client(fixtures: tuple[Path, ...]) -> FixtureReviewClient:
 
 def run_workflow(*, source: Path, specification: Path, output: Path,
                  config: WorkflowConfig, client, exact_output: bool = True,
-                 with_summary: bool = False, review_client: ReviewClient | None = None) -> WorkflowState:
+                 with_summary: bool = False, review_client: ReviewClient | None = None,
+                 extensions: tuple[tuple[NodeDefinition, Agent], ...] = ()) -> WorkflowState:
     if config.quality_review_enabled and review_client is None:
         raise ValueError("quality review is enabled but review_client is missing")
     if not config.quality_review_enabled and review_client is not None:
@@ -60,13 +62,18 @@ def run_workflow(*, source: Path, specification: Path, output: Path,
     registry.register("test_generation", TestGenerationAgent(client, client_mode=config.mode))
     registry.register("test_execution", TestExecutionAgent())
     if config.quality_review_enabled:
+        if isinstance(review_client, DeepSeekReviewClient):
+            config = config.updated(auto_requirements=True)
         registry.register("test_quality_review", TestQualityReviewAgent(review_client))
     if with_summary:
         registry.register("result_summary", ResultSummaryNode())
-    state = create_run(source=source, specification=specification, output=output,
-                       config=config, exact_output=exact_output)
     if config.quality_review_enabled:
         definition = QUALITY_SUMMARY_WORKFLOW if with_summary else QUALITY_WORKFLOW
     else:
         definition = SUMMARY_WORKFLOW if with_summary else TESTING_WORKFLOW
+    for node, agent in extensions:
+        definition = definition.with_extension(node)
+        registry.register(node.agent_id, agent)
+    state = create_run(source=source, specification=specification, output=output,
+                       config=config, exact_output=exact_output)
     return WorkflowRunner(registry, definition).run(state)

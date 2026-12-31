@@ -7,6 +7,7 @@ from test_workflow.agents.test_generation.core.models import TaskStatus, TestPla
 
 from .contracts import ExecutionAssessment, QualityAssessment
 from .quality_contracts import validate_review_evidence
+from .requirements import verified_matrix
 from .storage import verify_artifact
 
 if TYPE_CHECKING:
@@ -68,6 +69,7 @@ def validate_quality_completion(state: "WorkflowState") -> None:
         if (TestPlan.model_validate_json(verify_artifact(state.run_dir, plans[0]).read_text(encoding="utf-8")) != candidate.generated.plan
                 or verify_artifact(state.run_dir, subjects[0]).read_bytes() != source.source_code.encode(source.encoding)):
             raise ValueError("quality approval belongs to another plan or source snapshot")
+        verified_matrix(state, quality.decision, quality.round, quality.evidence)
         validate_review_evidence(quality.decision, specification=specification, test_code=candidate.generated.code,
                                  target_functions=tuple(function.name for function in source.functions))
     except (OSError, StopIteration, SyntaxError) as exc:
