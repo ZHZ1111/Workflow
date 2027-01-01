@@ -8,6 +8,9 @@ const demos = [...document.querySelectorAll('[data-demo]')];
 const nodeDescriptions = Object.fromEntries(flowNodes.map(node => [node.dataset.node,node.querySelector('.node-detail').textContent]));
 const statuses = {queued:'排队中',running:'运行中',finished:'流程结束',failed:'运行失败',completed:'已完成',partial:'部分完成',needs_review:'需要复核'};
 const label = value => statuses[value] || value || '—';
+Object.assign(statuses, {paused:'已暂停', interrupted:'已中断',budget_exhausted:'已达预算上限'});
+const stopped = job => ['finished','failed','paused','interrupted'].includes(job.status);
+const backendName = backend => backend === 'docker' ? 'Docker 容器' : '本机执行';
 async function request(url, options) {
   const response = await fetch(url, options);
   const body = await response.json();
@@ -78,8 +81,23 @@ function render(job) {
   const state = job.state || {};
   const summary = job.summary || {};
   const mode = state.config?.mode || summary.mode || job.mode;
-  $('run-mode').textContent = mode === 'offline' ? '离线演示 · 固定模型回复 · 本机执行'
-    : mode === 'real' ? '自定义任务 · DeepSeek' : '';
+  const backend = backendName(state.config?.backend || summary.backend || job.backend);
+  $('run-mode').textContent = mode === 'offline' ? '离线演示 · 固定模型回复 · ' + backend
+    : mode === 'real' ? '自定义任务 · DeepSeek · ' + backend : '';
+  $('pause').hidden = stopped(job);
+  $('pause').disabled = Boolean(job.pauseRequested);
+  $('resume').hidden = !job.resumable;
+  $('resume').disabled = mode === 'real' && !modelReady;
+  $('resume-hint').textContent = job.pauseRequested ? '已请求暂停，正在等待当前节点完成。'
+    : job.resumable ? (mode === 'real' ? '恢复将使用原模型，未记录结果的请求可能重新计费。' : '从已保存的进度继续，已完成节点不会重复执行。')
+    : ['paused','interrupted'].includes(job.status) ? '此记录没有可用的恢复信息。' : '';
+  const budget = summary.budgets;
+  const titles = {repair:'测试修复',coverage:'覆盖补充',quality:'质量补测',model_calls:'模型调用'};
+  $('budget-result').textContent = budget ? ['repair','coverage','quality'].map(key =>
+    titles[key] + ' ' + budget.used[key] + '/' + budget.limits[key]).join(' · ') +
+    ' · 模型调用 ' + (budget.model_calls ?? '未知') + '/' + budget.max_model_calls +
+    (budget.blocked ? ' · 已达上限 ' + titles[budget.blocked] : '') : '';
+  if (job.error === 'docker_unavailable') $('request-error').textContent = 'Docker 不可用，请检查引擎和 test-workflow-runner:1 镜像。';
   $('demo-inputs').hidden = mode !== 'offline' || !state.agent_state;
   $('demo-source').textContent = state.agent_state?.source_info?.source_code || '';
   $('demo-spec').textContent = state.agent_state?.behavior_specification || '';
@@ -145,6 +163,7 @@ function renderFlow(job) {
   const view = WorkflowView.derive(job);
   $('flow-round').textContent = view.round ? `第 ${view.round} / ${job.state?.config?.max_rounds || $('max-rounds').value} 轮` : label(job.status);
   $('flow-progress').textContent = view.active.length ? `当前：${view.active.map(id => WorkflowView.nodeNames[id]).join('、')}`
+    : ['paused','interrupted'].includes(job.status) ? label(job.status)
     : ['finished','failed'].includes(job.status) ? `流程已结束 · ${label(job.summary?.task_status || job.state?.task_status || job.status)}` : '等待节点启动';
   const selected = inspectedFlowNode || view.active[0] || (['finished','failed'].includes(job.status) ? 'end' : 'input');
   for (const element of flowNodes) {
@@ -191,7 +210,7 @@ async function poll(identity) {
       const job = await request(`/api/runs/${identity}`);
       render(job);
       failures = 0;
-      if (['finished','failed'].includes(job.status)) return;
+      if (stopped(job)) return;
     } catch (error) {
       if (error.status === 404 || ++failures >= 5) {
         sessionStorage.removeItem('workflowJob');
@@ -204,27 +223,73 @@ async function poll(identity) {
 }
 function controls(busy) {
   $('submit').disabled = busy || !modelReady;
+  $('docker').disabled = busy;
   for (const button of demos) button.disabled = busy;
 }
+async function loadHistory() {
+  try {
+    const {runs} = await request('/api/runs');
+    const rows = runs.map(row => {
+      const date = new Date(row.started_at).toLocaleString('zh-CN',{hour12:false});
+      const item = part('button','history-item',date + ' · ' + (row.mode === 'real' ? 'DeepSeek' : '离线演示') + ' · ' + backendName(row.backend));
+      item.type = 'button';
+      item.disabled = Boolean(activeJob);
+      item.append(part('small','',row.id.slice(0,8) + ' · 第 ' + row.round + ' 轮 · ' +
+        label(row.task_status || row.status) + (row.resumable ? ' · 可继续' : '')));
+      item.addEventListener('click', () => openHistory(row.id));
+      return item;
+    });
+    $('history-list').replaceChildren(...(rows.length ? rows : [part('p','muted','尚无已保存的任务。')]));
+  } catch (error) { $('request-error').textContent = error.message; }
+}
+const command = (id, name) => request('/api/runs/' + id + '/' + name,
+  {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+async function openHistory(id, resume=false) {
+  if (activeJob) return;
+  activeJob = id;
+  controls(true);
+  try {
+    if (resume) await command(id,'resume');
+    sessionStorage.setItem('workflowJob',id);
+    await poll(id);
+  } catch (error) { $('request-error').textContent = error.message; }
+  finally {
+    activeJob = null; controls(false);
+    if ($('history-panel').open) await loadHistory();
+  }
+}
+$('history-panel').addEventListener('toggle', () => { if ($('history-panel').open) return loadHistory(); });
+$('refresh-history').addEventListener('click', loadHistory);
+$('pause').addEventListener('click', async () => {
+  if (!activeJob || activeJob !== displayedJob?.id) return;
+  $('pause').disabled = true;
+  try { await command(activeJob,'pause'); }
+  catch (error) { $('request-error').textContent = error.message; $('pause').disabled = false; }
+});
+$('resume').addEventListener('click', () => openHistory(displayedJob.id,true));
+$('docker').addEventListener('change', () => { $('backend-note').hidden = !$('docker').checked; });
 async function launch(payload) {
   if (activeJob || (!payload.demo && !modelReady)) return;
   activeJob = 'submitting';
+  if ($('docker').checked) payload.backend = 'docker';
   controls(true);
   $('request-error').textContent = '';
   try {
     const job = await request('/api/runs', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     activeJob = job.id;
-    render({...job,mode:payload.demo ? 'offline' : 'real',events:[],messages:[],outputDir:'正在创建任务目录…'});
+    render({...job,mode:payload.demo ? 'offline' : 'real',backend:payload.backend,events:[],messages:[],outputDir:'正在创建任务目录…'});
     sessionStorage.setItem('workflowJob', activeJob);
     await poll(activeJob);
   } catch (error) { $('request-error').textContent = error.message; }
-  finally { activeJob = null; controls(false); }
+  finally { activeJob = null; controls(false); if ($('history-panel').open) await loadHistory(); }
 }
 for (const button of demos) button.addEventListener('click', () => launch({demo:button.dataset.demo}));
 $('run-form').addEventListener('submit', event => {
   event.preventDefault();
   return launch({source:$('source').value, spec:$('spec').value,
     max_rounds:Number($('max-rounds').value), timeout:Number($('timeout').value),
+    max_model_calls:Number($('budget-model').value),
+    feedback_budget:Object.fromEntries(['repair','coverage','quality'].map(key=>[key,Number($('budget-' + key).value)])),
     quality_review_enabled:$('quality-review').checked});
 });
 async function init() {
@@ -241,7 +306,7 @@ async function init() {
     if (previous) {
       try {
         const job = await request(`/api/runs/${previous}`); render(job);
-        if (!['finished','failed'].includes(job.status)) { activeJob = previous; await poll(previous); }
+        if (!stopped(job)) { activeJob = previous; await poll(previous); }
       } catch { sessionStorage.removeItem('workflowJob'); }
     }
   } catch (error) { $('request-error').textContent = error.message; }

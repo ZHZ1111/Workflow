@@ -1,0 +1,13 @@
+{
+  "backend": "local",
+  "max_rounds": 3,
+  "max_model_calls": 6,
+  "feedback_budget": {"repair": 1, "coverage": 1, "quality": 1},
+  "quality_review_enabled": true,
+  "with_summary": true,
+  "observers": [
+    {"agent_id": "candidate_stats", "phase": "before_execution", "writes": "report"},
+    {"agent_id": "coverage_stats", "phase": "after_execution", "writes": "report"},
+    {"agent_id": "review_stats", "phase": "after_review", "writes": "report"}
+  ]
+}

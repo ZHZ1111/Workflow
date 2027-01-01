@@ -22,7 +22,8 @@ class WorkflowState(ContractModel):
     schema_version: Literal["1.0"] = "1.0"
     run_id: StableId
     run_dir: Path
-    workflow_status: Literal["pending", "running", "finished", "error"] = "pending"
+    workflow_status: Literal["pending", "running", "paused", "finished", "error"] = "pending"
+    budget_stop: Literal["repair", "coverage", "quality", "model_calls"] | None = None
     task_status: TaskStatus | None = None
     current_node: StableId | None = None
     current_round: Annotated[StrictInt, Field(ge=0, le=3)] = 0

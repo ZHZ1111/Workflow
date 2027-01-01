@@ -1,0 +1,200 @@
+{
+  "environment": {
+    "platform": "Windows",
+    "python": "3.13.9",
+    "pytest": "9.1.1",
+    "coverage": "7.16.1",
+    "node": "v24.11.1",
+    "docker_engine": "28.5.2",
+    "docker_image": "test-workflow-runner:1"
+  },
+  "python": {
+    "collected": 1084,
+    "passed": 1084,
+    "workflow": 661,
+    "agentdev": 423,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "junit_groups": {
+      "agents": 241,
+      "base": 277,
+      "core": 422,
+      "flows": 52,
+      "links": 2,
+      "p1": 28,
+      "web": 62
+    },
+    "collected_ids_match": true
+  },
+  "frontend": {
+    "tests": 29,
+    "pass": 29,
+    "fail": 0,
+    "cancelled": 0,
+    "skipped": 0
+  },
+  "basic_scenarios": 6,
+  "quality_scenarios_passed": [
+    "disabled",
+    "approved",
+    "quality_feedback",
+    "three_round_budget",
+    "human_review",
+    "review_exhausted",
+    "execution_feedback_first",
+    "source_defect",
+    "duplicate",
+    "passing_test_removed"
+  ],
+  "wheel_install": true,
+  "checkout_replay": "All 12 comparisons reproduced.",
+  "container_probe": "Verified container identity, read-only root, network isolation and timeout.",
+  "verified_backends": [
+    "local",
+    "docker"
+  ],
+  "identical_outcomes": {
+    "calculation": {
+      "task_status": "completed",
+      "pytest_processes": 1,
+      "total_external_requests": 0,
+      "generation_calls": 1,
+      "review_calls": 0,
+      "selected_round": 1,
+      "budgets": {
+        "used": {
+          "repair": 0,
+          "coverage": 0,
+          "quality": 0
+        },
+        "limits": {
+          "repair": 2,
+          "coverage": 2,
+          "quality": 2
+        },
+        "model_calls": 1,
+        "max_model_calls": 6,
+        "max_rounds": 1,
+        "blocked": null
+      }
+    },
+    "validation": {
+      "task_status": "completed",
+      "pytest_processes": 2,
+      "total_external_requests": 0,
+      "generation_calls": 2,
+      "review_calls": 0,
+      "selected_round": 2,
+      "budgets": {
+        "used": {
+          "repair": 0,
+          "coverage": 1,
+          "quality": 0
+        },
+        "limits": {
+          "repair": 2,
+          "coverage": 2,
+          "quality": 2
+        },
+        "model_calls": 2,
+        "max_model_calls": 6,
+        "max_rounds": 2,
+        "blocked": null
+      }
+    },
+    "discount": {
+      "task_status": "needs_review",
+      "pytest_processes": 1,
+      "total_external_requests": 0,
+      "generation_calls": 1,
+      "review_calls": 0,
+      "selected_round": 1,
+      "budgets": {
+        "used": {
+          "repair": 0,
+          "coverage": 0,
+          "quality": 0
+        },
+        "limits": {
+          "repair": 2,
+          "coverage": 2,
+          "quality": 2
+        },
+        "model_calls": 1,
+        "max_model_calls": 6,
+        "max_rounds": 1,
+        "blocked": null
+      }
+    },
+    "quality_boundary": {
+      "task_status": "completed",
+      "pytest_processes": 2,
+      "total_external_requests": 0,
+      "generation_calls": 2,
+      "review_calls": 2,
+      "selected_round": 2,
+      "budgets": {
+        "used": {
+          "repair": 0,
+          "coverage": 0,
+          "quality": 1
+        },
+        "limits": {
+          "repair": 2,
+          "coverage": 2,
+          "quality": 2
+        },
+        "model_calls": 4,
+        "max_model_calls": 6,
+        "max_rounds": 2,
+        "blocked": null
+      }
+    },
+    "cli_resume": {
+      "task_status": "completed",
+      "pytest_processes": 2,
+      "total_external_requests": 0,
+      "generation_calls": 2,
+      "review_calls": 2,
+      "selected_round": 2,
+      "budgets": {
+        "used": {
+          "repair": 0,
+          "coverage": 0,
+          "quality": 1
+        },
+        "limits": {
+          "repair": 1,
+          "coverage": 1,
+          "quality": 1
+        },
+        "model_calls": 4,
+        "max_model_calls": 6,
+        "max_rounds": 3,
+        "blocked": null
+      }
+    }
+  },
+  "browser_continuous_and_resumed": {
+    "backend": "docker",
+    "task_status": "completed",
+    "total_external_requests": 0,
+    "sha256": "4dfedd09b45b79f1196bdca1034d4a9c68340ef96592cf62a3aca5349ee144db",
+    "generation_calls": 2,
+    "review_calls": 2,
+    "pytest_processes": 2,
+    "rounds": [
+      {
+        "passed": 2,
+        "covered": 2,
+        "total": 3
+      },
+      {
+        "passed": 3,
+        "covered": 3,
+        "total": 3
+      }
+    ]
+  }
+}

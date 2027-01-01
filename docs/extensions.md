@@ -12,7 +12,13 @@ ResultSummaryNode 是无模型尾部节点，通过 `--with-summary` 开启，�
 .\.venv\Scripts\python.exe -m test_workflow run --demo --with-summary --source examples/validation.py --spec examples/validation.md
 ```
 
-## 添加观察节点
+## 用 JSON 组合内置节点
+
+通过 `run --workflow examples/workflow.json` 读取[示例配置](../examples/workflow.json)。`quality_review_enabled` 开启审查，`with_summary` 注册结果摘要。`observers` 最多声明 12 个[内置观察节点](../src/test_workflow/nodes/observer.py)，同阶段按列表顺序调用。每项用 `agent_id` 指定唯一名称，用 `phase` 指定下表中的阶段。名称忽略大小写去重，并保留三个核心角色和 `result_summary`。
+
+默认 `writes` 为 `none`。指定 `report` 后写出独立 JSON，包含所处阶段、当轮测试映射数、通过数、行与分支覆盖、审查状态和已提交消息数。尚未执行的指标为 `null`。配置不接受脚本、导入路径、凭据或用户指定的执行镜像。示例可直接按 [README](../README.md) 的暂停步骤运行，恢复时沿用原配置。
+
+## 在 Python 中添加自定义观察节点
 
 给 `run_workflow` 传入定义和实例即可。编排器按阶段调度，同一阶段按注册顺序执行。阶段和写入权限各自独立。
 

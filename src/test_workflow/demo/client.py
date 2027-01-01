@@ -10,6 +10,7 @@ class FixtureClient:
     safe_config = {"max_http_attempts": 1}
 
     def __init__(self, fixtures: tuple[Path, ...]):
+        self.paths = fixtures
         self.fixtures = iter(fixtures)
         self.contexts: list[GenerationContext] = []
 

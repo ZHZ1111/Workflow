@@ -6,6 +6,8 @@
 <main>
 <section class="panel input">
 <div class="section-heading"><h2>一键演示</h2><span class="badge">离线 · 无需密钥</span></div>
+<label class="quality-option" for="docker"><input id="docker" type="checkbox">使用 Docker 执行测试（适用于演示和自定义任务）</label>
+<p class="muted backend-note" id="backend-note" hidden>请先构建 test-workflow-runner:1 镜像。若容器无法启动，任务将停止。</p>
 <p class="muted">点击场景即可运行。内置样例使用固定模型回复，在本机真实执行 pytest 和覆盖率检查。</p>
 <div class="demo-grid">
 <button data-demo="calculation" type="button" disabled><small>01 · 正常完成</small>计算总价<span>生成、执行并导出</span></button>
@@ -17,17 +19,32 @@
 <form id="run-form">
 <div class="settings"><label for="max-rounds">最多轮次<input id="max-rounds" type="number" min="1" max="3" value="3" required></label><label for="timeout">每轮执行超时（秒）<input id="timeout" type="number" min="1" max="300" value="60" required></label></div>
 <label class="quality-option" for="quality-review"><input id="quality-review" type="checkbox" aria-describedby="quality-review-hint">启用质量审查</label>
+<details class="budget-settings"><summary>反馈预算与模型调用上限</summary>
+<p class="muted">反馈按类别独立计数，设为 0 可停止对应补测。三类反馈仍受总轮次限制。每次生成和审查各占一个调用名额，单次调用可能包含多次 HTTP 尝试。</p>
+<div class="settings">
+<label>修复测试<input id="budget-repair" type="number" min="0" max="2" value="2" required></label>
+<label>补充覆盖<input id="budget-coverage" type="number" min="0" max="2" value="2" required></label>
+<label>质量补测<input id="budget-quality" type="number" min="0" max="2" value="2" required></label>
+<label>生成与审查总调用<input id="budget-model" type="number" min="1" max="6" value="6" required></label>
+</div></details>
 <p id="quality-review-hint" class="muted">测试与覆盖达标后检查规格场景，可能追加模型请求与测试轮次。</p>
 <div class="editors"><label>Python 源码<textarea id="source" spellcheck="false" required></textarea></label><label>行为规格<textarea id="spec" required></textarea></label></div>
 <p class="muted">开启审查时，可在关键条款前标注 [R01]、[R02] 等编号，每条一行。未标注时自动提取列表条款或正文行。</p>
 <p class="muted">DeepSeek 将接收源码、规格和反馈，可能产生费用。密钥从服务器本地配置读取。</p>
 <div class="actions"><button id="submit" type="submit" disabled>运行自定义任务</button><span class="muted" id="model-hint"></span></div>
 </form></details>
+<details id="history-panel"><summary>历史任务</summary>
+<div class="section-heading"><p class="muted">本项目的 Web 任务按开始时间倒序排列。打开记录不会重新执行。</p><button type="button" id="refresh-history">刷新</button></div>
+<div id="history-list" aria-live="polite"></div></details>
 <div id="request-error" role="alert"></div>
 </section>
 <section class="panel flow-panel" aria-labelledby="flow-title">
 <div class="section-heading"><h2 id="flow-title">运行流程</h2><span id="flow-round" class="badge">等待开始</span></div>
 <div class="muted" id="run-mode" role="status"></div>
+<div class="job-controls">
+<button id="pause" type="button" hidden>在节点完成后暂停</button>
+<button id="resume" type="button" hidden>继续运行</button>
+<span id="resume-hint" role="status" class="muted"></span></div>
 <details id="demo-inputs" hidden><summary>查看演示源码与行为规格</summary><pre id="demo-source"></pre><pre id="demo-spec"></pre></details>
 <p id="flow-progress" class="muted" role="status">节点状态来自本次任务的状态快照、事件和消息。</p>
 <div class="flow-legend" aria-label="节点状态图例"><span data-status="idle">等待</span><span data-status="running">进行中</span><span data-status="done">已完成</span><span data-status="review">需要复核</span><span data-status="error">失败</span></div>
@@ -54,6 +71,7 @@
 <div class="metrics"><div><span>业务结论</span><strong id="task-status">—</strong></div><div><span>停止原因</span><strong id="stop-reason">—</strong></div><div><span>选中轮次</span><strong id="selected-round">—</strong></div><div><span>总模型请求 / pytest</span><strong id="calls">—</strong></div></div>
 <p id="quality-status" class="muted">质量审查未启用</p>
 <div id="model-usage" class="model-usage"></div>
+<p id="budget-result" class="muted"></p>
 <div id="rounds" class="rounds"></div>
 <section id="matrix-panel" hidden><h3>规格覆盖矩阵</h3>
 <p class="muted">仅统计审查范围内有对应断言且测试通过的条款。可展开查看场景、测试名和断言，语义匹配由审查者判断。</p>

@@ -30,3 +30,8 @@ jobs:
           name: regression-${{ matrix.os }}
           path: outputs/ci-tests.xml
       - run: python scripts/verify_workflow.py
+      - run: python scripts/verify_p1.py
+      - if: runner.os == 'Linux'
+        run: |
+          docker build -t test-workflow-runner:1 docker
+          python scripts/verify_p1.py --backend docker

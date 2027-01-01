@@ -1,6 +1,6 @@
 # 历史证据说明
 
-当前改动与验证见 [P0 回归记录](P0.md)。[课程要求对照](FINAL_CHECK.md)、[final-results.json](final-results.json)、final-tests.xml 和 source-manifest.sha256 保留 10 月 19 日验收时的状态，便于对照版本变更。
+当前改动与验证见 [P1 回归记录](P1.md)和[脱敏结果](p1-results.json)。上一版的四项改进见 [P0 回归记录](P0.md)。[课程要求对照](FINAL_CHECK.md)、[final-results.json](final-results.json)、final-tests.xml 和 source-manifest.sha256 保留 10 月 19 日验收时的状态，便于对照版本变更。
 
 | 文件 | 保留目的 |
 |---|---|

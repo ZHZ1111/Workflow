@@ -16,6 +16,7 @@ class FixtureReviewClient:
     def __init__(self, fixtures: tuple[Path, ...]):
         if not fixtures:
             raise ValueError("at least one explicit review fixture is required")
+        self.paths = fixtures
         self.fixtures = iter(fixtures)
         self.contexts: list[ReviewContext] = []
 

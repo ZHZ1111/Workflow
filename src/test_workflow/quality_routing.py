@@ -24,9 +24,12 @@ def finding_fingerprint(finding: Finding) -> str:
 
 
 def quality_revision_stop(state: WorkflowState, quality: QualityAssessment) -> str | None:
-    if quality.round >= state.config.max_rounds:
-        return "quality_budget_reached"
     previous = tuple(item for item in state.quality_assessments if item.round < quality.round)
+    if (quality.round >= state.config.max_rounds
+            or sum(m.type == "quality_feedback" and m.round < quality.round for m in state.messages)
+            >= state.config.feedback_budget.quality
+            or quality.round + len(previous) + 1 >= state.config.max_model_calls):
+        return "quality_budget_reached"
     if any(item.candidate_sha256 == quality.candidate_sha256 for item in previous):
         return "quality_no_progress"
     if previous and previous[-1].decision.verdict == "request_revision":

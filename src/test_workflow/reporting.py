@@ -5,6 +5,7 @@ import json
 import shutil
 from urllib.parse import quote
 
+from . import budgets
 from .contracts import AgentContext, AgentResult, ExecutionAssessment
 from .events import Event
 from .report_metrics import model_usage
@@ -106,6 +107,7 @@ def build_summary(state: WorkflowState, final=None, *, strict_quality=False) -> 
         "schema_version": "1.2", "run_id": state.run_id, "mode": state.config.mode,
         "generation_mode": "offline" if state.config.mode == "offline" else "real" if state.config.mode == "real" else "demo",
         "workflow_status": state.workflow_status, "task_status": state.task_status,
+        "backend": state.config.backend, "budgets": budgets.statistics(state, usage["total"]["client_calls"]),
         "stop_reason": state.stop_reason, "error_code": state.error_code,
         "started_at": state.started_at.isoformat(), "finished_at": state.finished_at.isoformat() if state.finished_at else None,
         "duration_seconds": (state.finished_at - state.started_at).total_seconds() if state.finished_at else None,
@@ -167,7 +169,12 @@ def link(path, label=None):
 
 
 def render_report(summary: dict) -> str:
+    limits = summary["budgets"]
+    counts = "、".join(f"{label} {limits['used'][key]}/{limits['limits'][key]}" for key, label in (
+        ("repair", "测试修复"), ("coverage", "覆盖补充"), ("quality", "质量补充")))
     rows = ["# Workflow 测试报告", "", f"任务：`{summary['run_id']}`。",
+            f"执行后端 `{summary['backend']}`。{counts}。生成与审查调用 {limits['model_calls']}/{limits['max_model_calls']}。"
+            f"触发的独立限制 `{limits['blocked'] or '无'}`。", "",
             f"编排状态：`{summary['workflow_status']}`；测试结论：`{summary['task_status']}`；停止原因：`{summary['stop_reason']}`；错误码：`{summary['error_code']}`。", "",
             f"生成模式：`{summary['generation_mode']}`；执行观察：`{', '.join(summary['execution_observation_modes']) or '未执行'}`。",
             f"生成客户端调用 {cell(summary['generation_calls'])} 次，审查客户端调用 {cell(summary['review_calls'])} 次，外部模型请求 {cell(summary['external_requests'])} 次（已知 {summary['known_external_requests']} 次）；"

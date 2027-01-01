@@ -3,6 +3,19 @@
 .quality-option{flex-direction:row;align-items:center;margin-top:18px;gap:10px}.quality-option input{width:18px;height:18px;margin:0;accent-color:#285fa8}
 .workflow-map{grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr) 20px minmax(0,1fr) 20px minmax(0,1fr) 20px minmax(0,1fr) 20px minmax(0,1fr)}.flow-node[data-status=disabled]{background:#f5f6f8;border-style:dashed;color:#8793a4}.review-bypass{grid-column:5/10;text-align:center;margin-top:12px}.review-bypass .flow-edge{font-size:11px}.feedback-loop{grid-column:3/9;grid-row:3;flex-wrap:wrap}.model-usage{display:flex;flex-wrap:wrap;gap:12px}.model-usage p{background:#f6f8fc;border-radius:8px;padding:10px 14px}.quality-details{display:grid;gap:12px;margin:16px 0}.quality-card{border:1px solid #dce4ef;border-left:3px solid #5689cb;border-radius:8px;padding:16px}.quality-card strong{font-size:13px}.quality-card p{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:#52647d}@media(max-width:900px){.workflow-map{display:flex;flex-direction:column;gap:10px}.flow-node{min-height:0;width:100%;margin-top:0!important}.workflow-map>.flow-edge{transform:rotate(90deg);padding:0!important}.review-bypass{margin-top:0}.feedback-loop{width:100%;margin-top:6px}.feedback-loop .flow-node{width:auto}.feedback-loop .flow-edge{white-space:normal}}
 /* Offline examples and round evidence */
+.budget-settings {margin-top:14px}
+.job-controls {display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.job-controls:not(:has(button:not([hidden]),#resume-hint:not(:empty))) {display:none}
+.job-controls {margin:16px 0}
+#history-panel summary {font-size:16px;color:#254f87}
+#history-list {display:grid;gap:8px;max-height:340px;overflow:auto;margin-top:12px}
+.history-item {display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 16px;text-align:left;background:#f5f8fc;color:#254773;border:1px solid #d8e4f3;font-size:14px}
+.history-item:hover,.history-item:focus-visible {background:#e5efff}
+.history-item small {font-weight:400;font-size:13px}
+#refresh-history {font-size:13px;padding:8px 16px}
+.backend-note {margin-bottom:0}
+#budget-result:empty {display:none}
+.flow-node[data-status=paused] {background:#fef9ea;color:#75521d;border-color:#eacc90}
 .panel {min-width:0}
 .demo-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:20px 0}
 .demo-grid button {text-align:left;display:grid;gap:8px;min-width:0;background:#f6f9ff;color:#244974;border:1px solid #d6e1f1;padding:17px 18px;font-size:16px;line-height:1.45}

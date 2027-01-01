@@ -8,7 +8,7 @@ const script = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const WorkflowView = require(path.join(root, 'workflow-view.js'));
 
-async function workbench(job, status = 200) {
+async function workbench(job, status = 200, custom) {
   const requests = [];
   const elements = new Map();
   const create = () => ({
@@ -30,6 +30,7 @@ async function workbench(job, status = 200) {
     setTimeout,
     fetch:async (url, options) => {
       if (url === '/api/bootstrap') return {ok:true,json:async()=>({config:{ready:false,max_rounds:3,timeout:60}})};
+      if (custom) return {ok:true,json:async()=>custom(url, options)};
       if (url === '/api/runs') {
         requests.push(JSON.parse(options.body));
         return {ok:true,json:async()=>({id:'job',status:'queued'})};
@@ -87,4 +88,46 @@ test('a missing task releases demo controls without enabling the model form', as
   assert.equal(get('request-error').textContent,'任务不存在');
   assert.ok(buttons.every(b=>!b.disabled));
   assert.equal(get('submit').disabled,true);
+});
+
+test('Docker selection is explicit and budgets show the blocking category', async () => {
+  const budgets = {used:{repair:0,coverage:1,quality:0},limits:{repair:1,coverage:1,quality:1},
+    model_calls:2,max_model_calls:2,blocked:'model_calls'};
+  const {buttons,get,requests} = await workbench({id:'job',status:'finished',
+    summary:{mode:'offline',backend:'docker',budgets,task_status:'partial'}});
+  get('docker').checked = true;
+  await buttons[1].listeners.click();
+  assert.deepEqual(requests,[{demo:'validation',backend:'docker'}]);
+  assert.match(get('run-mode').textContent,/Docker/);
+  assert.match(get('budget-result').textContent,/覆盖补充 1\/1.*已达上限 模型调用/);
+});
+
+test('opening a historical task stops polling until explicit resume', async () => {
+  const calls = [];
+  let resumed = false;
+  const {get} = await workbench(null,200,(url,options) => {
+    calls.push(url);
+    if (url === '/api/runs') return {runs:[{id:'saved',started_at:'2026-10-19T07:00:00Z',mode:'offline',
+      backend:'local',round:1,status:'paused',resumable:true}]};
+    if (url === '/api/runs/saved/resume') {
+      assert.equal(options.method,'POST');
+      assert.equal(options.body,'{}');
+      resumed = true;
+      return {};
+    }
+    assert.equal(url,'/api/runs/saved');
+    return {id:'saved',status:resumed?'finished':'interrupted',mode:'offline',resumable:!resumed};
+  });
+  get('history-panel').open = true;
+  await get('history-panel').listeners.toggle();
+  await get('history-list').children[0].listeners.click();
+  assert.equal(get('job-status').textContent,'已中断');
+  assert.equal(get('resume').hidden,false);
+  assert.equal(get('pause').hidden,true);
+  assert.equal(resumed,false);
+  assert.equal(calls.filter(url=>url==='/api/runs/saved').length,1);
+  await get('resume').listeners.click();
+  assert.equal(get('resume').hidden,true);
+  assert.equal(get('job-status').textContent,'流程结束');
+  assert.equal(calls.filter(url=>url.endsWith('/resume')).length,1);
 });

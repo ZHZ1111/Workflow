@@ -31,6 +31,7 @@ class Event(ContractModel):
     candidate_id: str | None = None
     context_path: str | None = None
     result_path: str | None = None
+    result_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
     artifact_path: str | None = None
     timestamp: datetime = Field(default_factory=utc_now)
 

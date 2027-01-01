@@ -2,7 +2,7 @@
 (function (root) {
   const nodeNames = {input:'输入准备',test_generation:'测试生成 Agent',test_execution:'执行与评估 Agent',
     test_quality_review:'测试质量审查 Agent',feedback:'反馈交接',result_summary:'结果摘要',end:'结束与导出'};
-  const statusNames = {idle:'等待',running:'进行中',done:'已完成',review:'需要复核',error:'失败',skipped:'未送审 / 未启动',disabled:'未启用'};
+  const statusNames = {idle:'等待',running:'进行中',paused:'已暂停',done:'已完成',review:'需要复核',error:'失败',skipped:'未送审 / 未启动',disabled:'未启用'};
   const actionNames = {add_missing_cases:'补充场景',extend_tests:'补充场景',repair_generated_test:'修复测试',
     repair_tests:'修复测试',request_review:'人工复核',finish:'结束',quality_approved:'质量批准',
     quality_revision_requested:'质量补充',quality_needs_review:'规格复核',quality_no_progress:'质量补充无进展'};
@@ -77,6 +77,9 @@
     } else if (stopped && nodes.result_summary.status !== 'running') {
       nodes.end = {status:'running',detail:'保存报告与最终产物'};
       if (nodes.result_summary.status === 'done') edges.add('summary-end');
+    }
+    if (['paused','interrupted'].includes(job.status)) {
+      for (const node of Object.values(nodes)) if (node.status === 'running') node.status = 'paused';
     }
     const active = Object.keys(nodes).filter(id => nodes[id].status === 'running');
     const routeText = route ? `${actionNames[route.action] || route.action}${route.stop_reason ? ` · ${route.stop_reason}` : ''}` : '等待评估路由';

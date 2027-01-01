@@ -9,14 +9,15 @@ from test_workflow.agents.test_generation.core.models import AgentAction, AgentS
 from test_workflow.agents.test_generation.core.tools import analyze_source
 
 from .config import WorkflowConfig
+from . import budgets
 from .contracts import AgentContext, AgentResult, StatePatch, ExecutionAssessment, QualityAssessment
 from .definitions import CORE, WorkflowDefinition
-from .events import EventWriter, MessageWriter
+from .recovery import Journal
 from .registry import AgentRegistry
 from .requirements import requirements
 from .quality_routing import validate_quality_result
 from .state import StateStore, WorkflowState, utc_now
-from .storage import atomic_write, verify_artifact
+from .storage import atomic_write, file_digest, verify_artifact
 
 
 class HandoffError(ValueError):
@@ -251,6 +252,17 @@ class WorkflowRunner:
             raise HandoffError("review_ready requires an execution assessment")
         quality_updates = {}
         accepted_messages = result.messages
+        if result.assessment:
+            action = result.assessment.action
+            key = {AgentAction.REPAIR_GENERATED_TEST: "repair", AgentAction.ADD_MISSING_CASES: "coverage"}.get(action)
+            if key and budgets.exhausted(state, key):
+                quality_updates["budget_stop"] = key
+                accepted_messages = ()
+            elif (key or any(item.type == "review_ready" for item in result.messages)) and (
+                budgets.calls(state) >= state.config.max_model_calls
+            ):
+                quality_updates["budget_stop"] = "model_calls"
+                accepted_messages = ()
         if result.quality_assessment is not None:
             inbox = self._inbox(state, node)
             stop = validate_quality_result(state, result, inbox)
@@ -267,6 +279,8 @@ class WorkflowRunner:
             if verdict == "request_revision" and stop is None:
                 business = business.updated(next_action=AgentAction.ADD_MISSING_CASES)
             if stop is not None:
+                if stop == "quality_budget_reached" and quality.round < state.config.max_rounds:
+                    quality_updates["budget_stop"] = ("quality" if budgets.exhausted(state, "quality") else "model_calls")
                 # Result messages are proposals; denied feedback is never journaled.
                 accepted_messages = ()
         elif state.config.quality_review_enabled and result.patch.candidate is not None and result.agent_id == "test_generation":
@@ -278,9 +292,9 @@ class WorkflowRunner:
             **quality_updates,
         )
 
-    def run(self, initial: WorkflowState) -> WorkflowState:
+    def run(self, initial: WorkflowState, *, checkpoint=None, pause=None) -> WorkflowState:
         if initial.workflow_status != "pending":
-            raise ValueError("only new pending tasks can run; persisted tasks are read-only")
+            raise ValueError("run requires the initial pending state; use resume for a saved task")
         measured = initial.config.mode != "demo"
         core = {node.agent_id: node for node in self.definition.nodes if node.agent_id in CORE}
         if measured and (
@@ -300,19 +314,19 @@ class WorkflowRunner:
             raise ValueError("a quality workflow requires quality_review_enabled")
         state = WorkflowState.model_validate_json(initial.canonical_json())
         store = StateStore(state.run_dir)
-        events = EventWriter(state.run_dir, state.run_id)
-        messages = MessageWriter(state.run_dir)
+        events = Journal(state, checkpoint)
         node_started = None
 
         def save_event(event_type, **fields):
             nonlocal state
             events.append(event_type, **fields)
             state = state.updated(last_event_seq=events.seq)
-            store.save(state)
+            events.save(state)
 
         def invoke(node):
             nonlocal state, node_started
             state = state.updated(current_node=node.agent_id)
+            was_started = events.replaying
             node_path = f"node_results/{state.current_round:02d}/{node.agent_id}"
             save_event("node_started", node=node.agent_id, round=state.current_round,
                        context_path=f"{node_path}/context.json")
@@ -323,14 +337,9 @@ class WorkflowRunner:
                                    agent_id=node.agent_id, run_dir=state.run_dir,
                                    snapshot_json=state.canonical_json(), inbox=inbox)
             directory = state.run_dir / "node_results" / f"{state.current_round:02d}" / node.agent_id
-            directory.mkdir(parents=True, exist_ok=False)
-            atomic_write(directory / "context.json", context.canonical_json(indent=2) + "\n")
-            result = self.registry.get(node.agent_id).run(context)
-            if not isinstance(result, AgentResult):
-                raise HandoffError("node must return an AgentResult")
-            result = AgentResult.model_validate_json(result.canonical_json())
-            atomic_write(directory / "result.json", result.canonical_json(indent=2) + "\n")
+            result = events.node(directory, context, self.registry.get(node.agent_id), was_started)
             save_event("node_output_saved", node=node.agent_id, round=state.current_round,
+                       result_sha256=file_digest(directory / "result.json"),
                        result_path=f"{node_path}/result.json")
             if (result.run_id, result.round, result.agent_id) != (state.run_id, state.current_round, state.current_node):
                 raise HandoffError("result belongs to another task, round or node")
@@ -346,7 +355,8 @@ class WorkflowRunner:
                 proposed = proposed.updated(selected_round=selected,
                                             agent_state=proposed.agent_state.updated(best_available_round=selected))
             for message in proposed.messages[len(state.messages):]:
-                messages.append(message)
+                if not events.replaying:
+                    events.messages.append(message)
                 events.append("message_sent", node=node.agent_id, round=message.round,
                               message_id=message.message_id, candidate_id=message.payload.candidate_id,
                               artifact_path=message.payload.artifact.path)
@@ -355,9 +365,12 @@ class WorkflowRunner:
                               message_id=message.message_id, candidate_id=message.payload.candidate_id,
                               artifact_path=message.payload.artifact.path)
             state = proposed.updated(last_event_seq=events.seq)
+            was_committed = events.replaying
             save_event("node_finished", node=node.agent_id, round=state.current_round,
                        duration_seconds=perf_counter() - started, result_path=f"{node_path}/result.json")
             node_started = None
+            if not was_committed and pause and pause(node.agent_id) and not state.task_status:
+                raise PauseRequested()
             return result
 
         def observe(phase):
@@ -405,6 +418,12 @@ class WorkflowRunner:
                         assessment.action, assessment.stop_reason, assessment.task_status
                     ) != (decision.action, decision.stop_reason, decision.status):
                         raise HandoffError("execution recommendation differs from allowed transition")
+                    if state.budget_stop:
+                        finalize(TaskStatus.PARTIAL if state.selected_round else TaskStatus.FAILED,
+                                 StopReason.ROUND_LIMIT_REACHED)
+                        save_event("route_selected", round=state.current_round, action="budget_exhausted",
+                                   stop_reason=state.budget_stop)
+                        break
                     save_event("route_selected", round=state.current_round, action=assessment.action.value,
                                stop_reason=assessment.stop_reason.value if assessment.stop_reason else None)
                     if assessment.action in {AgentAction.REPAIR_GENERATED_TEST, AgentAction.ADD_MISSING_CASES}:
@@ -452,7 +471,13 @@ class WorkflowRunner:
                            action=state.agent_state.next_action.value, stop_reason=state.stop_reason.value)
                 observe("after_workflow")
             state = state.updated(workflow_status="finished", current_node=None, finished_at=utc_now())
+        except PauseRequested:
+            state = state.updated(workflow_status="paused")
+            store.save(state)
+            return state
         except Exception as exc:
+            if events.replaying:
+                raise ValueError("checkpoint does not match verified node history") from exc
             # Exception messages may include credentials from injected clients.
             # Persist a controlled code and preserve every previously committed output.
             code = exc.code if isinstance(exc, NodeFailure) else "invalid_handoff" if isinstance(exc, (ValueError, TypeError)) else "node_exception"
@@ -481,6 +506,10 @@ class WorkflowRunner:
         if state.workflow_status == "finished":
             save_event("workflow_finished")
         return state
+
+
+class PauseRequested(Exception):
+    """A deliberate pause after an atomic node commit."""
 
 
 class NodeFailure(RuntimeError):

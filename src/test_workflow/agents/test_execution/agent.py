@@ -10,6 +10,7 @@ from ...adapters.execution import (
 )
 from ...contracts import AgentContext, AgentResult, Message, MessagePayload, StatePatch
 from ...storage import task_path
+from ...executors import DockerExecutor, LocalExecutor
 
 
 class TestExecutionAgent:
@@ -18,7 +19,7 @@ class TestExecutionAgent:
     def __init__(self, executor: Callable | None = None):
         if executor is not None and not callable(executor):
             raise TypeError("executor must be callable")
-        self.executor = executor or run_tests_with_coverage
+        self.executor = executor
         self.observation_mode = "real" if executor is None else "injected"
 
     def run(self, context: AgentContext) -> AgentResult:
@@ -46,8 +47,10 @@ class TestExecutionAgent:
             integrity_error = None
             if not gate_error and candidate.generated is not None and candidate.generated.code is not None and not candidate.generated.questions:
                 attempted = True
-                observed = self.executor(business.request.output_dir,
-                                         timeout=business.request.execution_timeout_seconds, round_number=context.round)
+                executor = self.executor or (DockerExecutor() if context.state.config.backend == "docker"
+                                             else LocalExecutor(run_tests_with_coverage))
+                observed = executor(business.request.output_dir,
+                                    timeout=business.request.execution_timeout_seconds, round_number=context.round)
                 tool_calls = 1
                 candidate, evidence = validate_observation(context, observed)
                 expected = business.source_info.source_code.encode(business.source_info.encoding)
